@@ -11,5 +11,5 @@ await p.getByRole('button',{name:'Skip to result'}).click();await p.waitForTimeo
 await p.getByRole('button',{name:'Back to all days'}).click();await p.waitForTimeout(500);L('back on week',await p.getByText('Day by day').isVisible());
 await p.getByRole('button',{name:/^Watch \w+day/}).last().click();await p.waitForFunction(()=>C.state.rp,null,{timeout:8000});
 await p.getByRole('button',{name:'Skip to result'}).click();
-await p.evaluate(()=>C.setState({tab:'real'}));await p.waitForTimeout(400);L('real locked',await p.getByText('Real money is locked').isVisible(),'allow buttons',await p.getByRole('button',{name:/Allow/}).count());await shot('4');
+await p.evaluate(()=>C.setState({tab:'real'}));await p.waitForTimeout(400);L('real needs login',await p.getByText('Log in to your real account first').isVisible(),'allow buttons',await p.getByRole('button',{name:/Allow/}).count());await shot('4');
 }catch(e){L('ERR',e.message.slice(0,300));await shot('x')}L('errors',err.length,err.slice(0,3).join('|'));await b.close()})();

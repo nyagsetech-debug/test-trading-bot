@@ -17,7 +17,7 @@ page='''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
 <div id="wait"><h1>Log in to MetaTrader 5</h1><p id="why" role="status"></p>
 <form id="login"><label>Account number<input name="number" inputmode="numeric" autocomplete="off" required></label><label>Password<input name="password" type="password" autocomplete="off" required></label><label>Server<input name="server" autocomplete="off" spellcheck="false" placeholder="For example MetaQuotes-Demo" required></label>
 <p id="bad" role="alert" hidden></p><div class="row"><button id="go">Log in</button><button type="button" id="back" hidden>Back to dashboard</button></div></form>
-<p class="small">Use your <strong>demo</strong> account. Your broker gives you all three when you open one. The password goes straight to MetaTrader 5 on this computer, and the app never saves it.</p>
+<p class="small">Your broker gives you all three when you open an account. Start with a demo account: on a real one the bot trades nothing until you give permission. The password goes straight to MetaTrader 5 on this computer, and the app never saves it.</p>
 <p class="small">Already logged in inside MetaTrader 5? The app connects by itself. Keep MetaTrader 5 open while the bot runs, with Algo Trading green.</p></div>
 <div id="app" hidden></div>
 <script>
@@ -70,6 +70,13 @@ function swap(y, x) {
 const C = new Component({}); C.live = true; C.sims = {}; C.fresh = () => ({});
 Object.assign(C.state, { hist: [], today: '', lessons: {}, clashes: [], running: false }); NEWS.length = MORE.length = 0; GROUPS[5] = 'Other';
 C.perk = (d) => { if (d.id && d.key) holdPerk[d.id + d.key] = { v: d.on, until: Date.now() + 1500 }; if (d.mk) holdPerk[d.mk + d.key] = { v: d.on, until: Date.now() + 1500 }; if (d.all) for (const t of C.state.open) holdPerk[t.id + d.all] = { v: C.state[d.all], until: Date.now() + 1500 }; post('/perk', d); };
+// Real money: the bot itself checks the permission again before every order.
+C.useMoney = (on, more) => {
+  if (on) { post('/real', { login: C.state.account.login, ask: C.state.ask, sure: true }); asking = Date.now() + 1500; return C.setState({ sure: false, tab: 'home' }); }
+  C.setState({ running: false, tab: 'home' }); C.openLogin();
+};
+C.answer = (mk, u, ok) => post('/allow', { mk, terms: [u.dir, u.entry, u.stop, u.target], ok });
+let asking = 0;
 C.forget = () => post('/forget', {});
 C.askPair = (what, key) => { const k = [...MORE, ...MARKETS].find((x) => x.key === key); post('/' + what, { name: key.slice(2) }); if (what === 'drop' && C.state.view === key && !C.state.open.some((t) => t.mk === key)) C.state.view = 'gold'; said = lastMsg; C.setState({ addOpen: false, addText: '', addMsg: (what === 'add' ? 'Adding ' : 'Removing ') + (k ? k.name : '') + '.' }); };
 let said = '', lastMsg = '', symN = 0, histN = 0, all = [];
@@ -107,7 +114,7 @@ function signed(x, ready) {
   if (!sign.error && ready) change = false;
 }
 C.tryTrade = () => { C.setState({ trial: { busy: true } }); post('/try', {}); };
-C.runBack = (from, to) => { asked = Date.now(); C.setState({ rp: null, wk: null, bt: { busy: true, done: 0 } }); post('/backtest', { from, to }); };
+C.runBack = (from, to) => { asked = Date.now(); C.setState({ rp: null, wk: null, wkOpen: null, bt: { busy: true, done: 0 } }); post('/backtest', { from, to }); };
 let asked = 0, shown = 0;
 async function result(t) {
   C.londonDay = t.date;
@@ -163,7 +170,7 @@ async function poll() {
     C.clock = d.clock; C.weekend = d.weekend; C.cur = ({ USD: '$', GBP: '\\u00a3', EUR: '\\u20ac' })[d.account.currency] || d.account.currency + ' ';
     const s = C.state, now = Date.now();
     for (const k of SENT) if (!(hold[k] > now)) s[k] = d[k];
-    Object.assign(s, { algo: d.algo, block: d.block, last: d.last, small: d.small, trial: d.trial, seen: d.seen, passed: d.passed, open: d.open.map((t) => { t = { ...t }; for (const p of ['be', 'trail']) { const h = holdPerk[t.id + p]; if (h && h.until > now) t[p] = h.v; } return t; }), closed: d.closed, today: d.today, lessons: d.lessons, clashes: d.clashes, newsBad: d.newsBad, symWait: !all.length, dayList: d.days.map((x) => ({ ...x })), account: d.account, feed: 'MetaTrader 5 demo account ' + d.account.login });
+    Object.assign(s, { algo: d.algo, block: d.block, last: d.last, small: d.small, trial: d.trial, seen: d.seen, passed: d.passed, open: d.open.map((t) => { t = { ...t }; for (const p of ['be', 'trail']) { const h = holdPerk[t.id + p]; if (h && h.until > now) t[p] = h.v; } return t; }), closed: d.closed, today: d.today, lessons: d.lessons, clashes: d.clashes, newsBad: d.newsBad, symWait: !all.length, dayList: d.days.map((x) => ({ ...x })), account: d.account, money: d.real, ...(d.ask && now > asking ? { ask: d.ask } : {}), feed: 'MetaTrader 5 ' + (d.real ? 'real' : 'demo') + ' account ' + d.account.login });
     const pl = [...d.open, ...d.closed].reduce((a, t) => a + t.p, 0); if (s.dayList.length) s.dayList[s.dayList.length - 1].v = pl;
     NEWS.splice(0, NEWS.length, ...d.newsList); lastMsg = d.pairMsg; if (d.pairMsg !== said) { said = d.pairMsg; s.addMsg = d.pairMsg; }
     if (!C.sims[s.view] || C.sims[s.view].off) s.view = (MARKETS.find((k) => s.on[k.key] && !C.sims[k.key].off) || MARKETS.find((k) => !C.sims[k.key].off)).key;

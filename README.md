@@ -1,9 +1,6 @@
 # Trading Bot
 
-**Practice only.** The bot reads charts from MetaTrader 5 and trades a **demo account** with demo money.
-It refuses to place any order on a real account.
-
-The bot in `practice/` only trades demo accounts. Trading a real account, with permission, exists only in the dashboard design so far.
+The bot reads charts from MetaTrader 5 and trades a **demo account**, or a **real account** if you give it permission. Trading can lose money, and a good demo or backtest result does not promise the same with real money.
 
 ## Start it (Windows PC)
 
@@ -13,7 +10,7 @@ This repository holds the code, not the ready-made Windows app. The steps below 
 2. Install MetaTrader 5 from your broker if you don't have it yet.
 3. Double-click **Trading Bot.exe**.
    If Windows says it protected your PC, that is because the app is new and unsigned. Choose More info, then Run anyway.
-4. Log in with your **demo** account number, password and server. The app opens MetaTrader 5 for you.
+4. Log in with your account number, password and server. The app opens MetaTrader 5 for you.
 5. In MetaTrader 5, click **Algo Trading** at the top so it turns green.
 6. Pick your charts, then press **Start bot**.
 
@@ -115,11 +112,22 @@ In this repository:
 
 If the app can't start, the reason is saved in `problem.txt`.
 
+## Real money
+
+1. Log in to your real account, then press **Real money**.
+2. Read the page, choose whether the bot asks you **before every trade** or **only when it starts**, tick the box and press **Allow and start bot**.
+
+On a real account the bot opens nothing without this. Permission is never saved: it ends when you stop the bot, close the app, change account or lose the connection to MetaTrader 5, and then it asks again. If you chose to be asked before every trade, press **Allow** or **Skip** on each setup. If price gets there before you answer, the setup is dropped.
+
+Trades that are already open keep their stop loss and target at your broker, even with the app closed. While the app is open, your break-even and trailing perks still look after them after you press Stop.
+
+The daily loss limit is checked before each new trade. Price jumps, slow fills, or trades kept past midnight can still make a day lose more than the limit. Test trades only work on a demo account.
+
 ## Backtest
 
-Open the **Backtest** tab and pick the days: **Today**, **Day before**, **1 week** up to **4 weeks**, or tap a first and a last day on the calendar. Then press **Start backtest**. The bot reads the real 1 minute candles from MetaTrader 5 and plays them through the same rules, using your charts, trading hours and loss limits. It never sends an order.
+Open the **Backtest** tab and pick the days: **Today**, **Day before**, **1 week** up to **3 months**, or tap a first and a last day on the calendar. Then press **Start backtest**. The bot reads the real 1 minute candles from MetaTrader 5 and plays them through the same rules, using your charts, trading hours and loss limits. It never sends an order.
 
-With more than one day you see the total, each week, each day and each chart. Tap a day to watch it, and press **Back to all days** to return. The balance carries over from day to day and every day has its own daily loss limit. MetaTrader 5 may need a moment to download older candles, and some brokers keep fewer than 4 weeks: the page then says from which day it could test. News times are only known for the current week.
+With more than one day you see the total, each week, each day and each chart. Tap a week to open or close it and a day to watch it, and press **Back to all days** to return. The balance carries over from day to day and every day has its own daily loss limit. MetaTrader 5 may need a moment to download older candles, and some brokers keep less than 3 months: the page then says from which day it could test. For 3 months, keep **Tools > Options > Charts > Max bars in chart** in MetaTrader 5 at 100000 or more. News times are only known for the current week.
 
 Watch a day play like a live chart, with every buy and sell, or press **Skip to result**. Pause it, change the speed or drag the slider at any time.
 

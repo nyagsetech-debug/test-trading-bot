@@ -1,11 +1,32 @@
 """Backtest: replays past days through the same rules as the live bot. It never sends an order."""
-import bisect, json, math, time
+import bisect, json, math, time, zlib
 from collections import Counter
 from datetime import datetime, timedelta
 
 from strategy import Market, key_levels, kind_of
 
 DAY = 86400
+
+
+class Bars:
+    """Months of candles as MetaTrader 5 gives them. Only the ones asked for become dicts, which keeps memory small."""
+
+    def __init__(self, raw):
+        self.raw = raw
+
+    def __len__(self):
+        return len(self.raw)
+
+    def __getitem__(self, n):
+        r = self.raw[n if isinstance(n, slice) else slice(n, n + 1 or None)]
+        rows = [dict(t=t, o=o, h=h, l=l, c=c, s=s) for t, o, h, l, c, s in zip(*(r[x].tolist() for x in ("time", "open", "high", "low", "close", "spread")))]
+        return rows if isinstance(n, slice) else rows[0]
+
+
+def between(bars, a, b):
+    """The candles from time a up to, but not including, time b."""
+    at = lambda t: bisect.bisect_left(bars, t, key=lambda x: x["t"])
+    return bars[at(a):at(b)]
 
 
 class Backtest:
@@ -94,10 +115,9 @@ class Backtest:
             m.dec = d["dec"]
             history[m.key] = [self.candle(b["t"], b) for b in before]
             m.A = self.size(history[m.key] + [None])
-            for b in d["m1"][bisect.bisect_left(d["m1"], first, key=lambda b: b["t"]):]:
-                minutes.setdefault(b["t"], {})[m.key] = b
         if not any(self.cfg["on"].get(k) for k in self.markets):
             raise ValueError("MetaTrader 5 is still loading older candles for your charts. Wait a minute and try again.")
+        self.add(minutes, first, self.end)
         self.keys(first)
         at = {k: {b["i"]: b for b in bars} for k, bars in history.items()}
         for t in sorted({i for a in at.values() for i in a}):
@@ -109,6 +129,23 @@ class Backtest:
         for m in self.markets.values():
             m.reached = None
         return minutes
+
+    def add(self, minutes, a, b):
+        for k in self.markets:
+            for bar in between(self.data[k]["m1"], a, b):
+                minutes.setdefault(bar["t"], {})[k] = bar
+        self.upto = b
+
+    def later(self, minutes):
+        """The next day with candles, for trades that are still open at midnight."""
+        last = max(self.data[k]["m1"][-1]["t"] for k in self.markets)
+        while self.upto <= last:
+            a = self.upto
+            self.add(minutes, a, a + DAY)
+            new = sorted(t for t in minutes if t >= a)
+            if new:
+                return new
+        return []
 
     def candle(self, t, b):
         return dict(i=t // self.sec, o=b["o"], h=b["h"], l=b["l"], c=b["c"])
@@ -123,7 +160,14 @@ class Backtest:
     def replay(self, minutes):
         self.counting, forming, times = True, {}, sorted(minutes)
         total = max(1, sum(t < self.end for t in times))
-        for n, t in enumerate(times):
+        n = -1
+        while True:
+            n += 1
+            if n == len(times):
+                times += self.later(minutes) if self.open or self.upto == self.end else []
+                if n == len(times):
+                    break
+            t = times[n]
             i = t // self.sec
             if n and times[n - 1] // self.sec != i:
                 self.finish(forming, times[n - 1] // self.sec)
@@ -197,7 +241,7 @@ class Backtest:
             loss = per_lot * lots
             if lots < d["min"]:
                 no = "the smallest trade size would risk too much"
-            elif sum(x["p"] for x in self.trades) + sum(self.worst(x) for x in self.open) + self.from_before(late) - loss < -self.cfg["limit"]:
+            elif min(sum(x["p"] for x in self.trades) + sum(self.worst(x) for x in self.open) + self.from_before(late), self.held(late)) - loss < -self.cfg["limit"]:
                 no = "it could break the daily loss limit"
         if no:
             m.setup = u
@@ -212,6 +256,10 @@ class Backtest:
     def from_before(self, late):
         """What trades from the day before cost today: their result once closed today, their first stop while open."""
         return sum((x["stop"] - x["entry"]) * x["dir"] * x["value"] if x in late else x["p"] for x in self.carried if x["until"] >= self.begin)
+
+    def held(self, late):
+        """What the open trades alone can lose: they may close after midnight, when today's profit no longer covers them."""
+        return sum(min(0, self.worst(x)) for x in self.open) + sum(min(0, (x["stop"] - x["entry"]) * x["dir"] * x["value"]) for x in late)
 
     @staticmethod
     def worst(x):
@@ -255,9 +303,9 @@ class Backtest:
         for k in self.markets:
             if self.cfg["on"].get(k):
                 d = self.data[k]
-                charts[k] = dict(val=d["value"], dec=d["dec"], sym=d["sym"], c=[[self.minute(b["t"]), b["o"], b["h"], b["l"], b["c"]] for b in d["m1"] if self.begin <= b["t"] and self.minute(b["t"]) <= max(1439, until)])
+                charts[k] = dict(val=d["value"], dec=d["dec"], sym=d["sym"], c=[[self.minute(b["t"]), b["o"], b["h"], b["l"], b["c"]] for b in between(d["m1"], self.begin, self.begin + 60 * (max(1439, until) + 1))])
         keep = ("stops", "mk", "name", "dir", "lots", "t0", "t1", "entry", "stop", "target", "exit", "p", "why", "open")
-        return dict(events=self.events[-20000:], setups=self.setups, news=self.news is not None or self.cfg["news"], mins=self.sec // 60, day=day_name(day), today=day == today, until=min(1439, self.minute(self.now)), tf=self.tf, risk=self.cfg["risk"], start=self.start, candles=sum(self.begin <= b["t"] < self.end for k in charts for b in self.data[k]["m1"]),
+        return dict(events=self.events[-20000:], setups=self.setups, news=self.news is not None or self.cfg["news"], mins=self.sec // 60, day=day_name(day), today=day == today, until=min(1439, self.minute(self.now)), tf=self.tf, risk=self.cfg["risk"], start=self.start, candles=sum(c[0] < 1440 for x in charts.values() for c in x["c"]),
                     trades=[{n: x[n] for n in keep} for x in sorted(self.trades, key=lambda x: x["t0"])], charts=charts,
                     seen={n: self.seen[n] for n in ("sweeps", "held", "entered")}, why=self.why.most_common(4))
 
@@ -274,7 +322,7 @@ class Days:
 
     def run(self, first, last, today):
         probe = self.make(self.start, ())
-        oldest = min((probe.date(d["m1"][0]["t"]) for k, d in probe.data.items() if d["m1"] and probe.cfg["on"].get(k)), default=None)
+        oldest = min((probe.date(d["m1"][0]["t"]) for k, d in probe.data.items() if len(d["m1"]) and probe.cfg["on"].get(k)), default=None)
         if oldest is None:
             raise ValueError("MetaTrader 5 has not loaded candles for your charts yet. Wait a minute and try again.")
         good, balance, carried, rows, flat = [d for d in probe.good_days(today) if first <= d <= last], self.start, [], [], []
@@ -294,7 +342,7 @@ class Days:
             rows.append(dict(day=r["day"], date=day.isoformat(), today=r["today"], until=r["until"], p=round(sum(x["p"] for x in r["trades"]), 2), n=len(r["trades"]), shut=len(shut),
                              won=sum(x["p"] > 0 for x in shut), held=r["seen"]["held"], sweeps=r["seen"]["sweeps"], news=r["news"], left=job.left))
             flat += [dict(mk=x["mk"], name=x["name"], p=x["p"], t=job.begin // 60 + x["t1"]) for x in r["trades"]]
-            self.days.append(json.dumps(r).encode())
+            self.days.append(zlib.compress(json.dumps(r).encode(), 1))  # months of days, so keep them small
             carried = [dict(x, until=math.inf if x["open"] else job.begin + x["t1"] * 60) for x in job.trades] + list(carried)
             carried = [x for x in carried if x["until"] >= job.end]
             balance = job.balance
@@ -304,7 +352,7 @@ class Days:
             return r
         on = [d for k, d in probe.data.items() if probe.cfg["on"].get(k)]
         begin, end = (probe.midnight(d) for d in (good[0], good[-1] + timedelta(days=1)))
-        return dict(week=True, days=rows, trades=sorted(flat, key=lambda x: x["t"]), tf=self.job.tf, risk=self.job.cfg["risk"], candles=sum(begin <= b["t"] < end for d in on for b in d["m1"]),
+        return dict(week=True, days=rows, trades=sorted(flat, key=lambda x: x["t"]), tf=self.job.tf, risk=self.job.cfg["risk"], candles=sum(len(between(d["m1"], begin, end)) for d in on),
                     short=rows[0]["day"] if oldest >= first and rows[0]["date"] > first.isoformat() else "")
 
 

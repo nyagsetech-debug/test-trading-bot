@@ -1,0 +1,12 @@
+const {chromium}=require('playwright');const [W,H,P,tag]=process.argv.slice(2);(async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:+W,height:+H}});p.setDefaultTimeout(8000);let err=[];p.on('pageerror',e=>err.push(e.message));p.on('console',m=>m.type()=='error'&&err.push(m.text()));p.on('dialog',d=>d.accept());
+const L=(...a)=>console.log(tag,...a),btn=(n,o)=>p.getByRole('button',{name:n,...o}).first(),st=()=>p.evaluate(async()=>{const d=await(await fetch('/state')).json();return JSON.stringify({real:d.real,run:d.running,ask:d.ask,open:d.open.length+d.closed.length})}),shot=async n=>{await p.screenshot({path:process.env.OUT+'/r_'+tag+n+'.png'});L('sideways',await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth))};
+try{for(let i=0;i<20;i++){try{await p.goto('http://127.0.0.1:'+P);break}catch(e){await p.waitForTimeout(500)}}
+await p.waitForFunction(()=>typeof C!=='undefined'&&C.state.account,null,{timeout:15000});await p.waitForTimeout(3500);L('start',await st());
+await btn('Start bot').click();await p.waitForTimeout(1200);L('Start opens the permission page',await p.getByText('Trade with real money?').isVisible(),await st());
+await btn('Allow and start bot').click({force:true});await p.waitForTimeout(1200);L('without the tick',await st());await shot(1);
+await p.getByRole('checkbox',{name:/understand this is real money/}).click();await btn('Allow and start bot').click();await p.waitForTimeout(1600);L('allowed',await st());
+await p.waitForFunction(()=>C.renderVals().mWait.length,null,{timeout:18000});await shot(2);const w=await p.evaluate(()=>C.renderVals().mWait[0].line);L('asks:',w);
+await btn(/^Skip the/).click();await p.waitForTimeout(1500);L('skip',await p.evaluate(()=>Object.values(C.sims).some(m=>(m.log||[]).some(x=>/you said no/.test(x.text)))));
+let ok=false;for(let i=0;i<14&&!ok;i++){const a=btn(/^Allow the/);if(await a.count())await a.click().catch(()=>{});await p.waitForTimeout(900);ok=await p.evaluate(()=>C.state.open.length+C.state.closed.length>0||Object.values(C.sims).some(m=>m.setup&&m.setup.ok))}L('allow reaches the bot',ok,await st());
+await btn('Stop bot').click();await p.waitForTimeout(1200);L('stopped',await st());await btn('Practice',{exact:true}).click();await p.waitForTimeout(700);L('practice asks to log in',await p.locator('#wait').isVisible());
+}catch(e){L('ERR',e.message.slice(0,250));await shot('x')}L('errors',err.length,err.slice(0,3).join('|'));await b.close()})();

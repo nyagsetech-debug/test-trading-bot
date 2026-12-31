@@ -90,13 +90,13 @@ def test(a,z,wait=30):
     while b.test["busy"] and time.time()-t<wait: turn();time.sleep(.02)
     return json.loads(b.test_result or b"null")
 D0=B.london_day();prev=next(D0-B.timedelta(days=i) for i in range(1,4) if (D0-B.timedelta(days=i)).weekday()<5)
-for a,z in((None,"x"),("2020-01-01","2020-01-02"),(str(D0),str(prev)),(str(D0-B.timedelta(days=28)),str(D0))): test(a,z);ok("refused days "+str(a),b.test["error"] in("Pick the days to test first.","Pick days from the past 4 weeks."))
+for a,z in((None,"x"),("2020-01-01","2020-01-02"),(str(D0),str(prev)),(str(D0-B.timedelta(days=93)),str(D0))): test(a,z);ok("refused days "+str(a),b.test["error"] in("Pick the days to test first.","Pick days from the past 3 months."))
 # old candles still downloading: more come each time, and the bot waits for them
 real=mt5.copy_rates_from_pos;calls=[0]
 def slow(n,f,st,c):
     calls[0]+=1;return real(n,f,st,min(c,400+calls[0]*60) if f==1 and c>1000 else c)
 mt5.copy_rates_from_pos=slow;r0=test(str(prev),str(prev),40);ok("waits for candles",bool(r0) and calls[0]>len(b.symbols),b.test["error"] or calls[0])
-long=str(D0-B.timedelta(days=27));t9=time.time()
+long=str(D0-B.timedelta(days=92));t9=time.time()
 def busy(n,f,st,c):
     r=real(n,f,st,c)
     if f==1 and c>1000: s=mt5.C[n];s.append([s[-1][0]+60,*[s[-1][4]]*4])

@@ -8,7 +8,7 @@ J=json.load(open("dump-1m.json"));K={"gold":"XAUUSDm","sil":"XAGUSDm","nas":"UST
 w=int(time.time())//60*60+7200;mt5.now[0]=int(time.time())+7200
 for k,s in K.items():
     cs=J["start"][k]["c"]; mt5.C[s]=[[w+(j-len(cs)+1)*60,b["o"],b["h"],b["l"],b["c"]] for j,b in enumerate(cs)]
-mt5.loggedin=True;mt5.bal=100000.
+mt5.mode=2 if os.environ.get('REAL') else 0;mt5.loggedin=True;mt5.bal=100000.
 import random;R=random.Random(2)
 for s in mt5.X:
     p=mt5.S[s][0];C=mt5.C[s]=[]

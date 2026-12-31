@@ -67,7 +67,7 @@ const PAST = [
   { day: '17 Dec', sym: 'XAU/USD', side: 'Buy', lots: '0.41', p: 188, why: 'target hit', at1: '16:12' }, { day: '17 Dec', sym: 'XAU/USD', side: 'Sell', lots: '0.39', p: -100, why: 'stop loss hit', at1: '08:27' },
   { day: '16 Dec', sym: 'USTEC', side: 'Sell', lots: '2.20', p: 58, why: 'target hit', at1: '15:35' }, { day: '16 Dec', sym: 'GBP/USD', side: 'Sell', lots: '0.60', p: -100, why: 'stop loss hit', at1: '09:06' }
 ]; // made-up trades that add up to the days in the chart
-const ACC = '51204471', REAL = '88310526', startOf = (s) => s && s.money ? 5000 : 100000; // made-up accounts and balances for the preview
+const ACC = '51204471', REAL = '88310526', startOf = (s) => s && s.account ? s.account.balance : s && s.money ? 5000 : 100000; // made-up accounts and balances for the preview
 // Made-up times for the preview, London time. US news moves every market here.
 const NEWS = [
   { t: 420, name: 'UK inflation', on: ['gbp', 'gbpjpy'] }, { t: 510, name: 'Eurozone business survey', on: ['eur', 'eurjpy'] }, { t: 810, name: 'US jobs report' },
@@ -549,18 +549,18 @@ class Component extends DCLogic {
     this.setState({ money: on, last: '', clashes: [], ...got, ...more });
   }
   realView(s) {
-    const plan = startOf({ money: true }) * s.risk / 100, each = plan > s.limit ? s.limit / 2 : plan, ask = (k, name, text) => ({ name, text, on: s.ask === k, edge: s.ask === k ? '#ffd21f' : '#4a4a4a', dot: s.ask === k ? '#ffd21f' : 'transparent', go: () => this.setState({ ask: k }) });
+    const own = s.account ? startOf(s) : startOf({ money: true }), plan = own * s.risk / 100, each = plan > s.limit ? s.limit / 2 : plan, ask = (k, name, text) => ({ name, text, on: s.ask === k, edge: s.ask === k ? '#ffd21f' : '#4a4a4a', dot: s.ask === k ? '#ffd21f' : 'transparent', go: () => this.setState({ ask: k }) });
     const wait = s.money && s.running && s.ask === 'each' ? MARKETS.filter((k) => s.on[k.key] && this.sims[k.key].setup && !this.sims[k.key].setup.ok) : [];
     const high = [s.be && s.beAt > each * 3 && 'break-even starts at ' + this.money(s.beAt), s.trail && s.trailAt > each * 3 && 'trailing starts at ' + this.money(s.trailAt)].filter(Boolean);
-    return { isReal: s.tab === 'real' && !this.live, mNo: s.tab === 'real' && !!this.live, money: s.money, showReal: () => this.setState({ tab: 'real', sure: false }), hideReal: () => { const go = s.tab === 'real' ? { tab: 'home' } : {}; if (s.money) this.useMoney(false, { running: false, ...go }); else this.setState(go); },
+    return { isReal: s.tab === 'real' && (!this.live || s.money), mNo: s.tab === 'real' && !!this.live && !s.money, mLogin: () => this.openLogin(), money: s.money, showReal: () => this.setState({ tab: 'real', sure: false }), hideReal: () => { const go = s.tab === 'real' ? { tab: 'home' } : {}; if (s.money) this.useMoney(false, { running: false, ...go }); else this.setState(go); },
       mPraBg: s.money ? 'transparent' : '#333', mPraFg: s.money ? '#c4c4c4' : '#fff', mRealBg: s.money ? '#d3160f' : 'transparent', mRealFg: s.money ? '#fff' : '#c4c4c4', mPra: !s.money, mLock: !s.money,
-      mFacts: [['Account', 'Real account ' + REAL + ', ' + this.money(startOf({ money: true }))], ['Each trade risks', 'About ' + this.money(each)], ['Stops for the day', 'Before losing more than ' + this.money(s.limit)], ['Open at once', s.max + (s.max === 1 ? ' trade' : ' trades') + ' at most']].map(([k, v]) => ({ k, v })),
+      mFacts: [['Account', (s.account ? 'Real account ' + s.account.login + ' at ' + s.account.server : 'Real account ' + REAL) + ', ' + this.money(own)], ['Each trade risks', 'About ' + this.money(each)], ['Stops for the day', 'Before losing more than ' + this.money(s.limit)], ['Open at once', s.max + (s.max === 1 ? ' trade' : ' trades') + ' at most']].map(([k, v]) => ({ k, v })),
       mHigh: high.length ? 'Your Bot perks may be too high for this account: ' + high.join(' and ') + '. Each trade only risks about ' + this.money(each) + '.' : '',
       mAsks: [ask('each', 'Before every trade', 'You see each setup first and press Allow. If price gets there before you do, it is dropped.'), ask('once', 'Only when I start the bot', 'After that, it opens trades by itself until you stop it.')],
       sure: s.sure, sureBg: s.sure ? '#ffd21f' : 'transparent', sureTick: s.sure ? '✓' : '', flipSure: () => this.setState({ sure: !s.sure }),
       mGoBg: s.sure ? '#d3160f' : '#262626', mGoFg: s.sure ? '#fff' : '#a3a3a3', mOff: !s.sure, mGo: () => { if (this.state.sure) this.useMoney(true, { running: true, sure: false, tab: 'home' }); },
       mOn: s.money && s.running && s.tab !== 'real', mSay: s.ask === 'each' ? 'Real money is on. The bot asks you before every trade.' : 'Real money is on. The bot opens trades by itself.',
-      mWait: s.tab === 'real' ? [] : wait.slice(0, 1).map((k) => { const m = this.sims[k.key], u = m.setup; this.sim = m; return { name: 'Allow this ' + m.name + ' ' + this.word(u.dir) + '?', line: 'Enters at ' + this.f2(u.entry) + ', stop loss ' + this.f2(u.stop) + ', target ' + this.f2(u.target) + '. Risks about ' + this.money(each) + '.' + (wait.length > 1 ? ' ' + (wait.length - 1) + ' more waiting.' : ''), yes: () => { u.ok = true; this.setState({}); }, no: () => { this.sim = m; if (m.setup === u) this.cancel('you said no'); this.setState({}); }, yesLabel: 'Allow the ' + m.name + ' trade', noLabel: 'Skip the ' + m.name + ' trade' }; }) };
+      mWait: s.tab === 'real' ? [] : wait.slice(0, 1).map((k) => { const m = this.sims[k.key], u = m.setup; this.sim = m; return { name: 'Allow this ' + m.name + ' ' + this.word(u.dir) + '?', line: 'Enters at ' + this.f2(u.entry) + ', stop loss ' + this.f2(u.stop) + ', target ' + this.f2(u.target) + '. Risks about ' + this.money(each) + '.' + (wait.length > 1 ? ' ' + (wait.length - 1) + ' more waiting.' : ''), yes: () => { u.ok = true; if (this.live) this.answer(k.key, u, true); this.setState({}); }, no: () => { if (this.live) return this.answer(k.key, u, false); this.sim = m; if (m.setup === u) this.cancel('you said no'); this.setState({}); }, yesLabel: 'Allow the ' + m.name + ' trade', noLabel: 'Skip the ' + m.name + ' trade' }; }) };
   }
   // The dashboard's headline: one sentence on what the bot is doing, and why if it is not trading.
   nowView(s, total, worst) {
@@ -596,15 +596,19 @@ class Component extends DCLogic {
     return { rdTitle: no ? 'Not trading right now' : s.open.length ? 'In a trade' : 'Ready, waiting for a good setup', rdColor: no ? bad : up,
       rdRows: rows.map((r) => ({ text: r.no || r.yes, dot: r.no ? bad : up, mark: r.no ? '!' : '✓' })), rdAny: rows.some((r) => r.any) && !this.weekend, rdGo: () => this.setState((q) => ({ hours: { ...q.hours, any: true } })),
       rdSize: plan > s.limit ? 'Your ' + s.risk + '% risk is ' + this.money(plan) + ' a trade, more than your ' + this.money(s.limit) + ' daily loss limit. So each trade risks ' + this.money(s.limit / 2) + ' instead.' : '',
-      rdLast: s.last ? 'Last missed trade: ' + s.last + '.' : '', canTry: true, tryIt: () => { if (!(s.trial && s.trial.busy)) this.tryTrade(); }, tryLabel: s.trial && s.trial.busy ? 'Testing' : 'Send a test trade', tryText: s.trial && s.trial.text || '', tryColor: s.trial && s.trial.ok ? up : bad,
+      rdLast: s.last ? 'Last missed trade: ' + s.last + '.' : '', canTry: !s.money, tryIt: () => { if (!(s.trial && s.trial.busy)) this.tryTrade(); }, tryLabel: s.trial && s.trial.busy ? 'Testing' : 'Send a test trade', tryText: s.trial && s.trial.text || '', tryColor: s.trial && s.trial.ok ? up : bad,
       rdSeen: s.seen ? 'Today while trading: ' + c('sweeps', 'sweep', 'sweeps') + ', ' + c('held', 'setup held', 'setups held') + ', ' + c('entered', 'trade', 'trades') + '.' + (why ? ' Most setups were passed because ' + why[0] + ' (' + why[1] + (why[1] === 1 ? ' time).' : ' times).') : '') : '' };
   }
   // ---- backtest: past days through the same rules ----
-  // Days are 'YYYY-MM-DD'. The last 4 weeks of trading days, oldest first.
+  // Days are 'YYYY-MM-DD'. The last 3 months of trading days, oldest first.
   testDays() {
     const today = this.londonDay || new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' }), out = [];
-    for (let i = 27; i >= 0; i--) { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i); if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10)); }
+    for (const d = new Date(this.monthsAgo(today, 3) + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= today; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10));
     return { today, all: out };
+  }
+  monthsAgo(day, n) { // 31 May, 3 months ago, is 28 February
+    const [y, m, d] = day.split('-').map(Number), end = new Date(Date.UTC(y, m - n, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m - 1 - n, Math.min(d, end))).toISOString().slice(0, 10);
   }
   dayName(d, short) { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: short ? 'short' : 'long', day: 'numeric', month: short ? 'short' : 'long', timeZone: 'UTC' }).replace(',', ''); }
   picked(s) {
@@ -613,7 +617,7 @@ class Component extends DCLogic {
   }
   runBack(a, b) {
     const { all, today } = this.testDays(), dates = all.filter((d) => d >= a && d <= b), data = [];
-    this.setState({ rp: null, wk: null, bt: { busy: true, done: 0 } });
+    this.setState({ rp: null, wk: null, wkOpen: null, bt: { busy: true, done: 0 } });
     const next = () => this.runDay(dates[data.length], dates[data.length] === today, data.length, dates.length, (q) => {
       data.push(q); if (data.length < dates.length) return next();
       if (dates.length === 1) { this.setState({ rp: null, bt: q }); return this.watch(); }
@@ -716,16 +720,18 @@ class Component extends DCLogic {
       rpNext: !!next, rpJump: () => { if (next) { this.band = null; set({ q: Math.max(0, Math.floor(next.t0 / q.mins) - 8) * 4, mk: next.mk, auto: true, play: true, hold: 0 }); } }, rpSkip: () => this.setState({ rp: null }),
       rpMax: q.until / q.mins, rpAt: Math.floor(r.q / 4), rpSeek: (e) => { this.band = null; set({ q: Number(e.target.value) * 4 + 3, hold: 0 }); } };
   }
-  // Pick any days from the past 4 weeks: a quick button, or tap a first and a last day.
+  // Pick any days from the past 3 months: a quick button, or tap a first and a last day.
   pickView(s, ready) {
     const { all, today, a, b, n } = this.picked(s), last = all.length - 1, prev = all[last] === today ? last - 1 : last, y = '#ffd21f', set = (from, to, half) => this.setState({ btFrom: from, btTo: to, btHalf: !!half });
-    const quick = [...(all[last] === today ? [['Today', last, last]] : []), ['Day before', prev, prev], ...[1, 2, 3, 4].map((w) => [w + (w === 1 ? ' week' : ' weeks'), Math.max(0, last + 1 - w * 5), last])];
-    const weeks = []; for (const d of all) { const x = new Date(d + 'T12:00:00Z'), w = x.getUTCDay(); if (w === 1 || !weeks.length) weeks.push([]); while (weeks[weeks.length - 1].length < w - 1) weeks[weeks.length - 1].push(null); weeks[weeks.length - 1].push(d); }
-    const cell = (d) => { if (!d) return { text: '', label: '', hide: 'hidden', on: false, go: () => {}, bg: 'transparent', fg: '#fff', edge: 'transparent' }; const end = d === a || d === b, mid = d > a && d < b; return { text: this.dayName(d, true).split(' ').slice(1).join(' '), label: this.dayName(d), hide: 'visible', on: end || mid, bg: end ? y : mid ? '#4a4012' : '#1c1c1c', fg: end ? '#0d0d0d' : '#fff', edge: d === today && !end ? y : 'transparent', go: () => s.btHalf ? set(d < a ? d : a, d < a ? a : d) : set(d, d, true) }; };
+    const quick = [...(all[last] === today ? [['Today', last, last]] : []), ['Day before', prev, prev], ...[1, 2].map((w) => [w + (w === 1 ? ' week' : ' weeks'), Math.max(0, last + 1 - w * 5), last]), ...[1, 2, 3].map((m) => [m + (m === 1 ? ' month' : ' months'), all.findIndex((d) => d >= this.monthsAgo(today, m)), last])];
+    // One month at a time, Monday to Friday.
+    const months = [...new Set(all.map((d) => d.slice(0, 7)))], month = months.includes(s.btMonth) ? s.btMonth : b.slice(0, 7), at = months.indexOf(month), cells = [], turn = (n) => { if (months[at + n]) this.setState({ btMonth: months[at + n] }); };
+    for (const d = new Date(month + '-01T12:00:00Z'); d.toISOString().slice(0, 7) === month; d.setUTCDate(d.getUTCDate() + 1)) { const w = d.getUTCDay(); if (!(w % 6)) continue; if (!cells.length) cells.push(...Array(w - 1).fill(null)); cells.push(d.toISOString().slice(0, 10)); }
+    const cell = (d) => { if (!d || !all.includes(d)) return { text: d ? String(+d.slice(8)) : '', label: d ? this.dayName(d) + ', cannot be tested' : '', hide: d ? 'visible' : 'hidden', off: 'true', on: false, go: () => {}, bg: 'transparent', fg: '#7a7a7a', edge: 'transparent' }; const end = d === a || d === b, mid = d > a && d < b; return { off: 'false', text: String(+d.slice(8)), label: this.dayName(d), hide: 'visible', on: end || mid, bg: end ? y : mid ? '#4a4012' : '#1c1c1c', fg: end ? '#0d0d0d' : '#fff', edge: d === today && !end ? y : 'transparent', go: () => { this.setState({ btMonth: month }); s.btHalf ? set(d < a ? d : a, d < a ? a : d) : set(d, d, true); } }; };
     const show = ready && !s.rp && (!!s.btOpen || (!s.wk && (!s.bt || !!s.bt.error)));
-    return { btPickOn: show, btOther: ready && !show, btReopen: () => this.setState({ btOpen: true, rp: null }), btHint: s.btHalf ? 'Now tap the last day, or start to test only this day.' : 'Tap a first day, then a last day. You can go back 4 weeks.',
-      btWeekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((name) => ({ name })), btQuick: quick.map(([name, i, j]) => { const on = all[i] === a && all[j] === b; return { name, on, bg: on ? y : '#262626', fg: on ? '#0d0d0d' : '#fff', go: () => set(all[i], all[j]) }; }),
-      btCells: weeks.flatMap((w) => [...w, ...Array(5 - w.length).fill(null)]).map(cell), btSpan: n > 1 ? this.dayName(a) + ' to ' + this.dayName(b) : this.dayName(a), btCount: n + (n === 1 ? ' trading day' : ' trading days'), btRun: () => { this.setState({ btPick: null, btMk: null, btOpen: false, btHalf: false }); this.runBack(a, b); } };
+    return { btPickOn: show, btOther: ready && !show, btReopen: () => this.setState({ btOpen: true, rp: null }), btHint: s.btHalf ? 'Now tap the last day, or start to test only this day.' : 'Tap a first day, then a last day. You can go back 3 months.',
+      btWeekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((name) => ({ name })), btQuick: quick.map(([name, i, j]) => { const on = all[i] === a && all[j] === b; return { name, on, bg: on ? y : '#262626', fg: on ? '#0d0d0d' : '#fff', go: () => { set(all[i], all[j]); this.setState({ btMonth: null }); } }; }),
+      btCells: cells.map(cell), btMonthName: new Date(month + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }), btPrevOk: at > 0, btNextOk: at < months.length - 1, btPrevGo: () => turn(-1), btNextGo: () => turn(1), btPrevFg: at > 0 ? '#fff' : '#5c5c5c', btNextFg: at < months.length - 1 ? '#fff' : '#5c5c5c', btPrevOff: at > 0 ? 'false' : 'true', btNextOff: at < months.length - 1 ? 'false' : 'true', btSpan: n > 1 ? this.dayName(a) + ' to ' + this.dayName(b) : this.dayName(a), btCount: n + (n === 1 ? ' trading day' : ' trading days'), btRun: () => { this.setState({ btPick: null, btMk: null, btOpen: false, btHalf: false }); this.runBack(a, b); } };
   }
   // The whole test at a glance. Each day opens into its own replay and result.
   weekView(s) {
@@ -734,13 +740,14 @@ class Component extends DCLogic {
     const add = (k) => w.days.reduce((a, d) => a + d[k], 0), total = add('p'), n = add('n'), shut = add('shut'), by = new Map(), blind = !s.news && w.days.some((d) => !d.news), monday = (d) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 6) % 7); return x.toISOString().slice(0, 10); };
     let bal = 0, high = 0, drop = 0; for (const t of w.trades) { bal += t.p; high = Math.max(high, bal); drop = Math.max(drop, high - bal); const x = by.get(t.mk) || { name: t.name, p: 0, n: 0 }; x.p += t.p; x.n++; by.set(t.mk, x); }
     const trades = (x) => x + (x === 1 ? ' trade' : ' trades'), big = Math.max(1, ...w.days.map((d) => Math.abs(d.p)));
-    const days = w.days.map((d, i) => ({ week: monday(d.date), raw: d.p, name: d.day + (d.today ? ', so far' : ''), line: (d.n ? trades(d.n) + ', ' + d.won + ' won' : 'No trades') + (d.left.length ? '. Not enough candles for ' + d.left.join(', ') : ''), p: d.n ? this.money(d.p, true) : this.money(0), color: tint(d.p), w: Math.max(d.p ? 3 : 0, Math.abs(d.p) / big * 100) + '%', label: 'Watch ' + d.day, go: () => { this.setState({ btPick: null, btMk: null }); this.openDay(i); } }));
+    const days = w.days.map((d, i) => ({ week: monday(d.date), raw: d.p, n: d.n, name: d.day + (d.today ? ', so far' : ''), line: (d.n ? trades(d.n) + ', ' + d.won + ' won' : 'No trades') + (d.left.length ? '. Not enough candles for ' + d.left.join(', ') : ''), p: d.n ? this.money(d.p, true) : this.money(0), color: tint(d.p), w: Math.max(d.p ? 3 : 0, Math.abs(d.p) / big * 100) + '%', label: 'Watch ' + d.day, go: () => { this.setState({ btPick: null, btMk: null }); this.openDay(i); } }));
+    const weeks = [...new Set(days.map((d) => d.week))];
     return { ...v, wkSpan: w.days[0].day + ' to ' + w.days[w.days.length - 1].day, wkColor: tint(total), wkTitle: !n ? 'No trades in these ' + w.days.length + ' days' : total > 0 ? 'The bot would have made ' + this.money(total) : total < 0 ? 'The bot would have lost ' + this.money(-total) : 'The bot would have broken even',
       wkNote: 'It held ' + add('held') + ' setups and entered ' + trades(n) + ' over ' + w.days.length + (w.days.length === 1 ? ' trading day.' : ' trading days.') + (w.short ? ' MetaTrader 5 only had enough candles from ' + w.short + '. Test again in a minute to see if more have loaded.' : ''),
       wkFacts: [{ k: 'Profit or loss', v: this.money(total, true), c: tint(total) }, { k: 'Trades won', v: shut ? add('won') + ' of ' + shut : 'None', c: '#fff' }, { k: 'Days in profit', v: w.days.filter((d) => d.p > 0).length + ' of ' + w.days.length, c: '#fff' }, { k: 'Biggest drop', v: this.money(drop), c: '#fff' }],
-      wkDays: days, wkGroups: [...new Set(days.map((d) => d.week))].map((k) => { const l = days.filter((d) => d.week === k), p = l.reduce((a, d) => a + d.raw, 0); return { name: 'Week of ' + this.dayName(k).split(' ').slice(1).join(' '), p: this.money(p, true), color: tint(p), days: l }; }),
+      wkDays: days, wkGroups: weeks.map((k) => { const l = days.filter((d) => d.week === k), p = l.reduce((a, d) => a + d.raw, 0), open = s.wkOpen && k in s.wkOpen ? s.wkOpen[k] : weeks.length < 5, t = l.reduce((a, d) => a + d.n, 0); return { name: 'Week of ' + this.dayName(k).split(' ').slice(1).join(' '), line: l.length + (l.length === 1 ? ' day, ' : ' days, ') + trades(t), p: this.money(p, true), color: tint(p), open, turn: open ? 'rotate(180deg)' : 'none', days: open ? l : [], go: () => this.setState((s) => ({ wkOpen: { ...s.wkOpen, [k]: !open } })) }; }),
       wkBy: [...by.values()].sort((a, b) => b.p - a.p).map((x) => ({ name: x.name, n: trades(x.n), p: this.money(x.p, true), color: tint(x.p) })), wkAny: by.size > 0,
-      wkFair: (s.account ? 'Uses the 1 minute prices from MetaTrader 5, with the spread included. Commission and slow order fills are not included, so real trading usually does a bit worse. ' : 'This preview uses made-up prices. ') + (blind ? 'News times are only known for this week, so on earlier days it traded through news. ' : '') + 'Each day starts fresh with its own daily loss limit. Even 4 weeks is a short test, so a good result does not prove the strategy works.' };
+      wkFair: (s.account ? 'Uses the 1 minute prices from MetaTrader 5, with the spread included. Commission and slow order fills are not included, so real trading usually does a bit worse. ' : 'This preview uses made-up prices. ') + (blind ? 'News times are only known for this week, so on earlier days it traded through news. ' : '') + 'Each day starts fresh with its own daily loss limit. ' + (w.days.length < 30 ? 'This is a short test, so a good result does not prove the strategy works.' : 'A good result here does not promise the same in the future.') };
   }
   backView(s) {
     const q = s.bt, up = '#3ddc6b', down = '#ff3b30', downText = '#ff5a50', yellow = '#ffd21f', tint = (n) => n > 0 ? up : n < 0 ? downText : '#fff';

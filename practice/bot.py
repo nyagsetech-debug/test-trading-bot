@@ -1,17 +1,17 @@
-"""Practice bot: reads charts from MetaTrader 5 and trades a DEMO account only."""
-import json, math, os, queue, re, sys, threading, time, webbrowser
+"""Trading bot: reads charts from MetaTrader 5 and trades a demo account, or a real one after you give permission."""
+import json, math, os, queue, re, sys, threading, time, webbrowser, zlib
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 
 import MetaTrader5 as mt5
-from backtest import Backtest, Days, Loud, perk_stop, trade_cash
+from backtest import Backtest, Bars, Days, Loud, perk_stop, trade_cash
 from news import News
 from pairs import describe, money_in, starts
 from strategy import MARKETS, key_levels, kind_of, word
 
-BACK = 27  # how many days back a backtest can go: 4 weeks with today
+BACK = 92  # how many days back a backtest can go: 3 months
 HERE = os.path.dirname(os.path.abspath(__file__))
 # As an app, settings and the trade log sit next to Trading Bot.exe.
 DATA = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else HERE
@@ -88,6 +88,7 @@ class Bot:
         self.trial, self.small, self.next_small = dict(n=0, busy=False, ok=False, text=""), [], 0  # the test trade
         self.quit, self.seen_at, self.bye_at = False, 0, 0
         self.test, self.test_result, self.test_days = dict(n=0, busy=False, error=""), None, []
+        self.real, self.allow = False, None  # is this a real account, and your permission to trade it. Never saved.
         self.loading = None  # candles being read for a backtest
 
     @property
@@ -194,27 +195,67 @@ class Bot:
         self.sign = dict(self.sign, busy=False, error=error)
 
     def connect(self):
-        """Returns the account, or raises with a plain reason. Real accounts are refused."""
+        """Returns the account, or raises with a plain reason."""
         info = mt5.account_info()
         if info is None:
             if not mt5.initialize():
-                raise RuntimeError("Not connected yet. Log in to your demo account here.")
+                raise RuntimeError("Not connected yet. Log in to your account here.")
             info = mt5.account_info()
             if info is None:
-                raise RuntimeError("MetaTrader 5 is open, but not logged in. Log in to your demo account here.")
-        if info.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
-            raise RuntimeError("This is not a demo account. Practice only works with a demo account, so nothing will be traded.")
+                raise RuntimeError("MetaTrader 5 is open, but not logged in. Log in to your account here.")
+        if info.trade_mode not in (mt5.ACCOUNT_TRADE_MODE_DEMO, mt5.ACCOUNT_TRADE_MODE_REAL):
+            raise RuntimeError("This is a contest account, so nothing will be traded. Log in to a demo or a real account.")
         term = mt5.terminal_info()
         if term is None or not term.connected:
             raise RuntimeError("MetaTrader 5 has no connection to your broker. Check your internet and login.")
-        if self.login != (info.login, info.server):
-            self.login = (info.login, info.server)
+        real = info.trade_mode == mt5.ACCOUNT_TRADE_MODE_REAL
+        if self.login != (info.login, info.server) or self.real != real:
+            self.login, self.real, self.allow = (info.login, info.server), real, None
             self.running, self.tries = False, 0
             self.offset, self.ticks, self.open, self.closed = None, {}, [], []  # another broker can have another clock
             self.open_book(info)
             self.find_symbols()
             self.rebuild()
         return info, self.blocked(term, info)
+
+    def refused(self, acc, opening=False):
+        """Asked right before anything is sent: why it may not be, or nothing. New trades on a real account need your permission,
+        given for this very account since the bot last started. Trades it already opened can always be closed or protected."""
+        if acc is None or (acc.login, acc.server) != self.login:
+            return "the account changed"
+        if acc.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO:
+            return ""
+        if acc.trade_mode != mt5.ACCOUNT_TRADE_MODE_REAL or not self.real:
+            return "the account changed"
+        if opening and not (self.running and self.allow and self.allow["who"] == self.login):
+            return "real money needs your permission first"
+        return ""
+
+    def permit(self, d, info):
+        """Allow and start bot, pressed on the real money page."""
+        if not self.real or d.get("sure") is not True or d.get("login") != info.login or d.get("ask") not in ("each", "once"):
+            return
+        for m in self.markets.values():
+            if m.setup:
+                m.setup.pop("ok", None)
+        self.allow, self.running = dict(who=self.login, ask=d["ask"]), True
+        write_log(f"REAL MONEY allowed on account {info.login}, {'asking before every trade' if d['ask'] == 'each' else 'trading by itself'}, balance {info.balance:g}, risking {trade_cash(info.balance, self.cfg):g} a trade")
+
+    @staticmethod
+    def terms(u):
+        return [u["dir"], u["entry"], u["stop"], u["target"]]
+
+    def answer(self, d):
+        """Allow or Skip on one setup. It only counts for the exact prices you saw."""
+        m = self.markets.get(d["mk"]) if isinstance(d.get("mk"), str) else None
+        if not (self.real and self.running and self.allow and m and m.setup and d.get("terms") == self.terms(m.setup)):
+            return
+        if d.get("ok") is True:
+            m.setup["ok"] = self.terms(m.setup)
+            m.say("You allowed this trade", "#ffd21f")
+        elif d.get("ok") is False:
+            m.setup["g"]["used"] = True
+            m.cancel("you said no")
 
     @staticmethod
     def blocked(term, info):
@@ -226,7 +267,7 @@ class Bot:
         if not info.trade_allowed:
             return "This login can only look, not trade. Log in with your main password, not the investor (read only) one."
         if not info.trade_expert:
-            return "Your broker does not allow bots on this account. Open a different demo account."
+            return "Your broker does not allow bots on this account. Ask your broker, or use a different account."
         return ""
 
     def find_symbols(self):
@@ -587,12 +628,15 @@ class Bot:
 
     def enter(self, k, m, u, sym, tick, block):
         d, info = u["dir"], mt5.symbol_info(sym)
+        allowed = not self.real or bool(self.allow) and (self.allow["ask"] == "once" or u.get("ok") == self.terms(u))
         price = tick.ask if d > 0 else tick.bid
         u["stop"], u["target"] = round(u["stop"], info.digits), round(u["target"], info.digits)  # before sizing, so the risk is exact
         dist = (price - u["stop"]) * d
         no = m.against(d, held=True) if self.sessions(early=False) else "price got there before the open"
         self.read_positions()
         self.read_history()
+        if not no and not allowed:
+            no = "price got there before you allowed it"
         if not no and block:
             no = "MetaTrader 5 is blocking trades"
         if not no and (dist <= 0 or (tick.bid - u["stop"]) * d <= 0):
@@ -628,16 +672,18 @@ class Bot:
         if lots < info.volume_min:
             return self.skip(m, "the smallest trade size would risk too much")
         worst = sum(p["p"] for p in self.closed) + sum(min(p["atStop"], p["p"]) for p in self.open)
-        if worst + per_lot * lots < -self.cfg["limit"]:
+        # Open trades can also lose after midnight, when today's profit no longer covers them, so they must fit the limit by themselves.
+        held = sum(min(0, p["atStop"]) for p in self.open)
+        if min(worst, held) + per_lot * lots < -self.cfg["limit"]:
             return self.skip(m, "it could break the daily loss limit")
-        # Last check before any order: still the same demo account.
-        acc = mt5.account_info()
-        if acc is None or acc.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO or (acc.login, acc.server) != self.login:
-            return self.skip(m, "the account changed")
+        # Last check before any order: still the same account, and still allowed.
+        why = self.refused(mt5.account_info(), opening=True)
+        if why:
+            return self.skip(m, why)
         u["g"]["used"], m.setup, m.note = True, None, None  # one try only, never a repeat order
         before = {p.ticket for p in mt5.positions_get() or ()}
         res = self.send(info, symbol=sym, volume=lots, type=kind, price=price, sl=round(u["stop"], info.digits), tp=round(u["target"], info.digits),
-                        magic=MAGIC, comment="practice bot")
+                        magic=MAGIC, comment="trading bot")
         side = "buy" if d > 0 else "sell"
         if res is not None and res.retcode == mt5.TRADE_RETCODE_DONE:
             self.note("entered", m)
@@ -701,7 +747,7 @@ class Bot:
         if block:
             text = block
         elif info.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
-            text = "This is not a demo account."
+            text = "Test trades only work on a demo account, so they never cost real money."
         elif not free:
             text = "No free chart has a moving price right now. The market may be closed, or you already have trades open on them."
         else:
@@ -749,9 +795,9 @@ class Bot:
 
     def move_stop(self, p, t, d, stop, by_you=False):
         """Returns why it could not be moved, or nothing."""
-        acc, info = mt5.account_info(), mt5.symbol_info(p.symbol)
-        if acc is None or acc.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
-            return "This is not a demo account."
+        info = mt5.symbol_info(p.symbol)
+        if self.refused(mt5.account_info()):
+            return "The account changed."
         entry = stop == p.price_open
         near = p.price_current - d * (info.trade_stops_level + 1) * info.point  # brokers keep a gap between price and stop
         if (stop - near) * d > 0:
@@ -807,15 +853,14 @@ class Bot:
         self.save_book()
 
     def close(self, ids):
-        acc = mt5.account_info()
-        if acc is None or acc.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
+        if self.refused(mt5.account_info()):
             return
         for p in mt5.positions_get() or ():
             if p.magic != MAGIC or p.ticket not in ids:
                 continue
             buy, tick, info = p.type == mt5.POSITION_TYPE_BUY, mt5.symbol_info_tick(p.symbol), mt5.symbol_info(p.symbol)
             res = self.send(info, position=p.ticket, symbol=p.symbol, volume=p.volume, type=mt5.ORDER_TYPE_SELL if buy else mt5.ORDER_TYPE_BUY,
-                            price=tick.bid if buy else tick.ask, magic=MAGIC, comment="practice bot close")
+                            price=tick.bid if buy else tick.ask, magic=MAGIC, comment="trading bot close")
             ok = res is not None and res.retcode == mt5.TRADE_RETCODE_DONE
             write_log(f"close {p.symbol} {'done' if ok else 'refused: ' + (res.comment if res is not None else str(mt5.last_error()))}")
         self.next_history = 0
@@ -832,7 +877,7 @@ class Bot:
         except (TypeError, ValueError):
             return self.stop_test("Pick the days to test first.")
         if not today - timedelta(days=BACK) <= first <= last <= today:
-            return self.stop_test("Pick days from the past 4 weeks.")
+            return self.stop_test("Pick days from the past 3 months.")
         clock = self.cfg.get("broker") or ["", 0]
         offset = self.offset if self.offset is not None else clock[1] if clock[0] == self.login[1] else None
         if offset is None:
@@ -851,7 +896,7 @@ class Bot:
             r = mt5.copy_rates_from_pos(sym, getattr(mt5, "TIMEFRAME_" + frame), 0, count)
             if r is not None and len(r):
                 return r
-            count //= 2
+            count = count * 9 // 10
         return []
 
     def load_test(self):
@@ -874,15 +919,15 @@ class Bot:
                 ld["todo"].append((k, sym))
                 return
             self.test["load"] = [ld["all"] - len(ld["todo"]), ld["all"]]
-            info, tick, m1 = mt5.symbol_info(sym), mt5.symbol_info_tick(sym), self.dicts(raw)
-            price = m1[-1]["c"] if m1 else 0
+            info, tick, m1 = mt5.symbol_info(sym), mt5.symbol_info_tick(sym), Bars(raw) if len(raw) else []
+            price = m1[-1]["c"] if len(m1) else 0
             made = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, sym, 1.0, price, price * 1.001) if price and info else None
             if made and made > 0:
                 frame = dict(zip(SECONDS, ("M1", "M5", "M15", "H1")))[self.tf]
                 ld["data"][k] = dict(sym=sym, dec=info.digits, value=made / (price * 0.001), point=info.point, step=info.volume_step, min=info.volume_min, max=info.volume_max,
                                      level=info.trade_stops_level, money=money_in(k, next((x.get("fam") for x in self.infos if x["key"] == k), None), info), spread=tick.ask - tick.bid if tick else 0, m1=m1,
-                                     tf=m1 if frame == "M1" else self.dicts(self.bars(sym, frame, int(span / sec) + 1000)), m15=self.dicts(self.bars(sym, "M15", int(span / 900) + 1000)),
-                                     d1=self.read(sym, "D1", 80), w1=self.read(sym, "W1", 12), mn=self.read(sym, "MN1", 27))
+                                     tf=m1 if frame == "M1" else Bars(self.bars(sym, frame, int(span / sec) + 1000)), m15=self.dicts(self.bars(sym, "M15", int(span / 900) + 1000)),
+                                     d1=self.read(sym, "D1", 150), w1=self.read(sym, "W1", 22), mn=self.read(sym, "MN1", 27))
             return
         self.loading = None
         data, offset, first, last, today = (ld[x] for x in ("data", "offset", "first", "last", "today"))
@@ -926,6 +971,12 @@ class Bot:
             if kind == "try":
                 self.try_trade(info, block)
                 continue
+            if kind == "real":
+                self.permit(d, info)
+                continue
+            if kind == "allow":
+                self.answer(d)
+                continue
             if kind == "perk":
                 self.perk(d)
                 continue
@@ -941,11 +992,15 @@ class Bot:
             for k in ("broker", "added", "forgot"):
                 d.pop(k, None)
             self.apply(d)
+            if self.real and d.get("running") is True and not self.running:
+                d.pop("running")  # a real account only starts from the real money page
             if isinstance(d.get("running"), bool):
                 if self.running != d["running"]:
                     on = [self.symbols[k] for k in self.markets if self.cfg["on"].get(k)]
                     write_log(f"Bot started on {', '.join(on) or 'no charts'}, {self.tf}, balance {info.balance:g}, risking {trade_cash(info.balance, self.cfg):g} a trade" if d["running"] else "Bot stopped")
                 self.running = d["running"]
+                if not self.running:
+                    self.allow = None  # it asks again next time
             self.save()
             if self.tf != tf:
                 self.tries = 0  # look for every chart again, also ones given up on before
@@ -983,14 +1038,14 @@ class Bot:
             u = m.setup
             sims[k] = dict(i=m.i, A=m.A, dec=m.dec, sym=self.symbols[k], c=m.c, gaps=m.gaps, sweep=m.sweep, sweeps=m.sweeps, note=m.note, log=m.log, keys=m.keys,
                            price=tick[2].bid if tick else m.c[-1]["c"], moving=bool(tick and tick[1] and time.monotonic() - tick[1] < 90), spread=f"{tick[2].ask - tick[2].bid:.{m.dec}f}" if tick else "",
-                           setup=dict(gi=next((n for n, g in enumerate(m.gaps) if g is u["g"]), 0), **{x: u[x] for x in ("dir", "entry", "stop", "target", "liq", "sweep", "at", "be", "trail") if x in u}) if u else None)
+                           setup=dict(gi=next((n for n, g in enumerate(m.gaps) if g is u["g"]), 0), **{x: u[x] for x in ("dir", "entry", "stop", "target", "liq", "sweep", "at", "be", "trail") if x in u}, ok=u.get("ok") == self.terms(u)) if u else None)
         t = datetime.now(LONDON)
         extra = [dict({k: x[k] for k in ("key", "name", "sym", "group", "pal")}, added=x["key"][2:] in self.cfg["added"]) for x in self.infos if x["key"] not in CORE]
         return dict(extra=extra, pairMsg=self.pair_msg, symN=self.sym_n, histN=self.hist_n, today=self.today, lessons=self.lessons, clashes=self.clashes if self.clash_day == t.date() else [],
                     newsList=self.news_view(), newsBad="" if self.calendar.ok() else "Loading news times." if self.calendar.busy else "News times could not be loaded.",
                     ready=bool(sims), why="" if sims else "Loading charts from MetaTrader 5.", sims=sims, clock=t.hour * 60 + t.minute, weekend=t.weekday() > 4,
                     hoursAt=self.hours_view(), account=dict(login=info.login, server=info.server, currency=info.currency, balance=info.balance, equity=info.equity),
-                    algo=not block, block=block, last=self.last, trial=self.trial, small=self.small, open=self.open, closed=self.closed, days=self.days, running=self.running, test=self.test_view(),
+                    algo=not block, block=block, last=self.last, trial=self.trial, small=self.small, open=self.open, closed=self.closed, days=self.days, running=self.running, real=self.real, ask=self.allow["ask"] if self.allow else "", test=self.test_view(),
                     sign=self.sign, seen=dict(self.seen), passed=self.why.most_common(3), **self.cfg)
 
     def loop(self):
@@ -1046,7 +1101,7 @@ def server(bot):
                 return self.send(200, bot.test_result or b"null")
             if self.path.startswith("/backtest/"):  # one of the tested days
                 n, days = self.path[10:], bot.test_days
-                return self.send(200, days[int(n)]) if n in map(str, range(len(days))) else self.send(404)
+                return self.send(200, zlib.decompress(days[int(n)])) if n in map(str, range(len(days))) else self.send(404)
             if self.path == "/history":
                 return self.send(200, bot.hist_json)
             if self.path == "/symbols":
@@ -1070,7 +1125,7 @@ def server(bot):
             if self.path == "/login" and isinstance(d, dict):
                 bot.asked = d
                 return self.send(200, b"{}")
-            if self.path not in ("/set", "/close", "/backtest", "/try", "/perk", "/add", "/drop", "/forget") or not isinstance(d, dict):
+            if self.path not in ("/set", "/close", "/backtest", "/try", "/perk", "/real", "/allow", "/add", "/drop", "/forget") or not isinstance(d, dict):
                 return self.send(404)
             bot.jobs.put((self.path[1:], d))
             self.send(200, b"{}")
