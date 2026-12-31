@@ -69,6 +69,21 @@ A stop can fill at a worse price than it says when the market jumps.
 Under **Charts**, press **Add any pair** and type any symbol your broker lets the account trade, up to 20 extra.
 Every chart uses the same rules. If it has a market it usually moves with, the two are compared. If not, that check is skipped.
 
+Each pair is one line: its name, the price now, what the bot is doing with it, and its On/Off switch. Tap a name to watch it on the dashboard.
+The dashboard chart always ends at the newest candle. Zoom out to see further back.
+
+## Trade study (version 9 only)
+
+**Trade study** looks at the bot's closed trades and your backtests, and shows which setups win or lose by setup type, market, time of day, spread, and buy or sell. Run a 3 month backtest first, so it has enough trades to learn from.
+
+It judges a group only after 30 trades, and calls it losing only if the newest trades agree with the older ones. You choose what the bot does with that:
+
+- **Only show me** changes nothing. This is how it starts.
+- **Trade weak ones smaller** risks half on setups in a losing group.
+- **Skip weak ones** does not take them.
+
+It never raises your risk or your daily loss limit. Backtests always run without it. What it learned is kept in `study.json`. Past results do not promise future ones.
+
 ## Collisions
 
 The **Collisions** tab next to the bot log lists today's clashes: a new setup while already in a trade, the maximum number of trades reached, a trade against its paired market, the broker refusing an order, or your own trade on the same symbol. They are also written in `trades.log`.
@@ -100,13 +115,14 @@ If your risk per trade is more than the whole daily loss limit, each trade risks
 - `Trading Bot.exe` the app. It needs the `_internal` folder next to it.
 - `settings.json`, `trades.log` your settings and every order, made when you use it
 - `history/` one file per account with its closed bot trades. Log in to an account and its history comes back.
+- `study.json` the backtest trades that Trade study learned from
 - `news.json` this week's news times
 - `source/` the code, only needed for changes
 - `practice/` the older version, if you had it. You can delete it once the app works.
 
 In this repository:
 
-- `practice/` the bot's code: `app.py` starts it, `bot.py` trades, `strategy.py` holds the rules, `backtest.py` replays a day
+- `practice/` the bot's code: `app.py` starts it, `bot.py` trades, `strategy.py` holds the rules, `backtest.py` replays a day, `study.py` finds which setups win or lose
 - `dashboard-source/` the dashboard design with made-up prices
 - `dev/` builds the design (`edit.py`), turns it into the bot's dashboard (`live.py`), and holds the tests. `MetaTrader5.py` there is a stand-in for testing, with made-up prices
 

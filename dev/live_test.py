@@ -112,13 +112,16 @@ if case=="fair":
     print("trades",len(r),"average result in risk units %.2f +- %.2f"%(m,sd/len(r)**.5),"targets",sum(x>1.5 for x in r),"at entry",sum(abs(x)<.3 for x in r),"stopped",sum(x<-.7 for x in r))
 
 if case=="compare":
-    out2=io.StringIO(); b.jobs.put(("backtest",{"day":"today"}))
+    out2=io.StringIO(); d0=str(B.london_day());b.jobs.put(("backtest",{"from":d0,"to":d0}))
     with contextlib.redirect_stdout(out2): turn()
     t1=real()
-    while b.test["busy"] and real()-t1<25: time.sleep(.05)
+    done=list(mt5.deals)
+    while b.test["busy"] and real()-t1<25:
+        with contextlib.redirect_stdout(out2): turn()
+        time.sleep(.05)
     r=json.loads(b.test_result or "null"); print("took",round(real()-t1,1),"s",b.test["error"],out2.getvalue()[-300:])
     mid=1798675200; name={v:k for k,v in K.items()}
-    live={((d.time-7200-mid)//60,name[d.symbol],1 if d.type==0 else -1) for d in mt5.deals if d.entry==0}; test={(x["t0"],x["mk"],x["dir"]) for x in r["trades"]}
+    live={((d.time-7200-mid)//60,name[d.symbol],1 if d.type==0 else -1) for d in done if d.entry==0}; test={(x["t0"],x["mk"],x["dir"]) for x in r["trades"]}
     last=(clock[0]-mid)//60; live={x for x in live if 180<=x[0]<1440}; test={x for x in test if 180<=x[0]<1440}
     print(r["day"],"until",r["until"],"live",len(live),"backtest",len(test),"same",len(live&test)); print("only live",sorted(live-test)[:12]); print("only test",sorted(test-live)[:12],"of those, live refused for speed:",sum(any(m[1]==x[1] and abs(m[0]-x[0])<=1 for m in MISS) for x in test-live)); print(r["seen"],r["why"],"bytes",len(b.test_result)); print(r["trades"][0])
 
