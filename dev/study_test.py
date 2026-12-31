@@ -2,6 +2,7 @@
 import sys,json,os,time,random
 sys.argv=['live_test.py','stopped'];src=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'live_test.py')).read()
 exec(src[:src.index("out=io.StringIO()")])
+B.AI=True  # off in later versions
 import study as S
 from datetime import timedelta
 bad=[]

@@ -45,7 +45,7 @@ def say(self,t,*a):
     return _say(self,t,*a)
 ST.Market.say=say
 if case in("study-skip","study-half","study-show"):
-    b.cfg["study"]=case[6:];b.learn=lambda:None;b.found=dict(b.found,mine=0,tests=0,rows=[dict(by="dir",key="sell",name="Sells",side=-1,held=True,all=0,old=0,late=0)])
+    B.AI=True;b.cfg["study"]=case[6:];b.learn=lambda:None;b.found=dict(b.found,mine=0,tests=0,rows=[dict(by="dir",key="sell",name="Sells",side=-1,held=True,all=0,old=0,late=0)])
 def turn():
     global fail
     try: b.turn(); json.dumps(b.state)
