@@ -87,15 +87,15 @@ def redesign(s):
 .side nav button{display:flex;gap:12px;align-items:center;min-height:44px;padding:0 10px;border:0;border-radius:6px;font-weight:600;text-align:left;white-space:nowrap}
 .ctl{display:flex;flex-direction:column;gap:10px;margin-top:auto}.ctl>div>button{flex:1 1 auto;padding:0 8px!important;font-size:14px;justify-content:center;white-space:nowrap}
 .pane{overflow-y:auto;min-width:0;height:100%}
-.home{height:100%;display:flex;flex-direction:column;gap:16px;padding:18px 24px}
-.desk{flex:1 1 0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:24px}
+.home{min-height:100%;display:flex;flex-direction:column;gap:16px;padding:18px 24px}
+.desk{flex:none;display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:24px}
 .rail{display:flex;flex-direction:column;gap:16px;min-height:0;min-width:0;padding-left:24px;border-left:1px solid #2b2b2b}
-.open{flex:0 1 auto;max-height:50%;overflow-y:auto}.log{flex:1 1 0;min-height:160px;display:flex;flex-direction:column}.scroll{flex:1 1 0;min-height:0;overflow-y:auto}
+.open{flex:none;max-height:250px;overflow-y:auto}.log{flex:0 1 230px;min-height:130px;display:flex;flex-direction:column}.scroll{flex:1 1 0;min-height:0;overflow-y:auto}
 .steps{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .steps li{display:flex;gap:10px;align-items:center;min-height:72px;padding:8px 10px;border-radius:8px;transition:background .3s}
 .steps svg{flex:none}.steps span{min-width:0}.steps strong{display:block;line-height:1.2}.steps small{display:block;font-size:13px;line-height:1.25;margin-top:2px}
 @media(max-width:1240px){.steps li{flex-direction:column;align-items:flex-start;gap:4px}.steps svg{width:45px;height:32px}}
-@media(max-width:900px){.app{display:block;height:auto!important;overflow:visible}.side{gap:12px;padding:14px 16px 0;border:0;border-bottom:1px solid #2b2b2b;overflow:visible}.brand{padding:0}.ctl{flex-direction:row;flex-wrap:wrap;margin:0;order:2;justify-content:space-between}.side nav{order:3;flex-direction:row;overflow-x:auto;margin:0 -16px;padding:0 16px 8px}.side nav button{flex:none}.pane{height:auto;overflow:visible}.home{height:auto;padding:20px 16px 40px;gap:24px}.desk{display:flex;flex-direction:column;gap:28px}.rail{padding:0;border:0}.open{max-height:none}.scroll{flex:none;height:300px}}
+@media(max-width:900px){.app{display:block;height:auto!important;overflow:visible}.side{gap:12px;padding:14px 16px 0;border:0;border-bottom:1px solid #2b2b2b;overflow:visible}.brand{padding:0}.ctl{flex-direction:row;flex-wrap:wrap;margin:0;order:2;justify-content:space-between}.side nav{order:3;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding-bottom:8px}.side nav button{flex-direction:column;justify-content:center;gap:3px;min-height:54px;padding:4px 2px;font-size:13px;line-height:1.15;text-align:center;white-space:normal}.pane{height:auto;overflow:visible}.home{height:auto;padding:20px 16px 40px;gap:24px}.desk{display:flex;flex-direction:column;gap:28px}.rail{padding:0;border:0}.open{max-height:none}.scroll{flex:none;height:190px}}
 @media(max-width:600px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.steps li{transition:none}}
 </style>'''
@@ -142,11 +142,11 @@ def redesign(s):
     # backtest: the settings line only when nothing is playing, so the player fits the window
     a='<p style="margin: 6px 0 0; color: #a3a3a3">Watch the bot trade a day that already happened.'; assert s.count(a)==1
     e=s.index('</p>',s.index(a))+4; k0=s.index(a); s=s[:k0]+'<sc-if value="{{ rpOff }}" hint-placeholder-val="{{ true }}">'+s[k0:e]+'</sc-if>'+s[e:]
-    # a long list of charts slides sideways, so the chart keeps its height
+    # a long list of charts goes onto more lines: nothing slides sideways
     i=s.index('{{ price }}</strong><div role="group" aria-label="Chart" style="'); a='<div style="display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center"><strong'; k0=s.rindex(a,0,i)
-    s=s[:k0]+a.replace('style="','style="flex: 1 1 340px; min-width: 0; ',1).replace('flex-wrap: wrap','flex-wrap: nowrap')+s[k0+len(a):]
+    s=s[:k0]+a.replace('style="','style="flex: 1 1 340px; min-width: 0; ',1)+s[k0+len(a):]
     a='{{ price }}</strong><div role="group" aria-label="Chart" style="display: flex; flex-wrap: wrap; gap: 4px"><sc-for list="{{ watch }}" as="k" hint-placeholder-count="2"><button onClick="{{ k.see }}" aria-pressed="{{ k.here }}" style="'; assert s.count(a)==1
-    s=s.replace(a,a.replace('display: flex; flex-wrap: wrap; gap: 4px','display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #444 transparent').replace('aria-pressed="{{ k.here }}" style="','aria-pressed="{{ k.here }}" style="flex: none; white-space: nowrap; '))
+    s=s.replace(a,a.replace('display: flex; flex-wrap: wrap; gap: 4px','display: flex; flex-wrap: wrap; gap: 4px; min-width: 0').replace('aria-pressed="{{ k.here }}" style="','aria-pressed="{{ k.here }}" style="flex: none; white-space: nowrap; '))
     s=s.replace('letter-spacing: -0.02em; min-width: 172px">{{ price }}','letter-spacing: -0.02em; min-width: 150px">{{ price }}')
     s=s.replace('.desk{display:flex;flex-direction:column;gap:28px}','.desk{display:flex;flex-direction:column;gap:28px}.desk>section{width:100%}'); assert '.desk>section{width' in s
     # no partner market: say so instead of drawing it against itself

@@ -44,6 +44,8 @@ def say(self,t,*a):
     if 'moved away' in t or 'straight past' in t: MISS.append(((int(clock[0])-1798675200)//60,self.key,t[-60:]))
     return _say(self,t,*a)
 ST.Market.say=say
+if case in("study-skip","study-half","study-show"):
+    b.cfg["study"]=case[6:];b.learn=lambda:None;b.found=dict(b.found,mine=0,tests=0,rows=[dict(by="dir",key="sell",name="Sells",side=-1,held=True,all=0,old=0,late=0)])
 def turn():
     global fail
     try: b.turn(); json.dumps(b.state)
@@ -126,3 +128,10 @@ if case.startswith("real"):
     print("PASS" if good else "FAIL",case,"new trades",news(),"after the change",None if after is None else news()-after,"running",b.running,"skipped for no answer",sum(v for k,v in LOGS.items() if "before you allowed" in k),"said no",sum(v for k,v in LOGS.items() if "you said no" in k))
     n=len(mt5.orders);b.jobs.put(("try",{}));turn();print("PASS" if len(mt5.orders)==n else "FAIL","no test trade with real money:",b.trial["text"])
     print("PASS" if not any("ask" in open(f).read() or "allow" in open(f).read() for f in [D+"/p/settings.json"] if os.path.exists(f)) else "FAIL","permission is not saved")
+
+if case.startswith("study"):
+    new=[o for o in mt5.orders if not o.get("position")];risk=lambda o:-mt5.order_calc_profit(o["type"],o["symbol"],o["volume"],o["price"],o["sl"])
+    buys=[risk(o) for o in new if o["type"]==0];sells=[risk(o) for o in new if o["type"]==1];top=lambda x:round(max(x,default=0))
+    good={"study-skip":not sells and buys,"study-half":sells and top(sells)<=52 and top(buys)>85,"study-show":sells and top(sells)>85}[case]
+    t=[x for x in b.book["trades"].values()]
+    print("PASS" if good else "FAIL",case,"buys",len(buys),"most risk",top(buys),"sells",len(sells),"most risk",top(sells),"| saved with time and spread:",sum(x.get("at") is not None and x.get("gap") in("low","mid","high") and bool(x.get("in")) for x in t),"of",len(t))

@@ -104,8 +104,8 @@ class Component extends DCLogic {
   }
   // The chart takes exactly the height the window has left.
   size() {
-    const d = document.querySelector('.desk'), x = d && d.firstElementChild, was = this.state.H || 400;
-    const H = window.innerWidth <= 900 ? 340 : x ? Math.max(185, Math.min(900, Math.floor(was + d.clientHeight - x.offsetHeight))) : was;
+    const was = this.state.H || 400;
+    const H = window.innerWidth <= 900 ? 210 : Math.max(170, Math.min(240, Math.round(window.innerHeight * 0.25)));
     // Anything above the app, such as a viewer's toolbar, is taken off its height.
     const app = document.querySelector('.app'), top = app ? Math.max(0, Math.min(120, Math.round(app.getBoundingClientRect().top + window.scrollY))) : 0;
     if (Math.abs(H - was) > 1 || top !== (this.state.top || 0)) this.setState({ H, top });
@@ -408,7 +408,7 @@ class Component extends DCLogic {
   // Judged only after enough trades. It can only cut size on losers, never go above the risk setting.
   // ---- trade study (preview only so far): which groups of trades win or lose. Learned on the older trades, then checked on the newest 30%. ----
   study() {
-    if (this.found) return this.found;
+    if (this.found || this.live) return this.found;
     const T = STUDY, cut = Math.floor(T.length * 0.7), old = T.slice(0, cut), late = T.slice(cut);
     const sum = (list) => { const n = list.length, avg = n ? list.reduce((a, t) => a + t.r, 0) / n : 0, sd = n > 1 ? Math.sqrt(list.reduce((a, t) => a + (t.r - avg) ** 2, 0) / (n - 1)) : 0; return { n, avg, won: list.filter((t) => t.r > 0).length, err: n > 1 ? sd / Math.sqrt(n) : 9 }; };
     const base = sum(old), rows = STUDY_BY.flatMap(([by, , names]) => Object.entries(names).map(([key, name]) => {
@@ -425,11 +425,11 @@ class Component extends DCLogic {
     return this.study().rows.filter((r) => r.side < 0 && r.held && now[r.by] === r.key).map((r) => r.name);
   }
   studyView(s) {
-    if (s.tab !== 'study' || this.live) return { isStudy: false };
+    if (s.tab !== 'study' || this.live && !s.ai) return { isStudy: false };
     const f = this.study(), by = s.stBy || 'kind', act = s.study || 'show', per = (x) => this.money(x * 100, true), tone = (x) => x > 0 ? '#3ddc6b' : '#ff5a50', top = Math.max(...f.rows.map((r) => Math.abs(r.all.avg)), 0.1);
     const say = (r) => r.held ? (r.side > 0 ? 'Wins' : 'Loses') : r.side ? 'Did not repeat' : r.old.n < 30 ? 'Not enough trades' : 'Too close to call', pick = (side) => f.rows.filter((r) => r.held && r.side === side).sort((a, b) => side * (b.all.avg - a.all.avg)).map((r) => ({ name: r.name, sub: STUDY_BY.find((x) => x[0] === r.by)[1] + ', ' + r.all.n + ' trades', v: per(r.all.avg) }));
     const btn = (on) => ({ on, bg: on ? '#ffd21f' : '#262626', fg: on ? '#0d0d0d' : '#fff' }), good = pick(1), bad = pick(-1);
-    return { isStudy: true, stCount: f.all.n, stGood: good, stBad: bad, stNoGood: !good.length, stNoBad: !bad.length,
+    return { isStudy: true, stFrom: this.live ? 'What wins and what loses, from ' + f.mine + (f.mine === 1 ? ' trade' : ' trades') + ' the bot made and ' + f.tests + ' from your backtests.' : 'What wins and what loses, from ' + f.all.n + ' made-up trades.', stEmpty: !f.all.n, stAny: !!f.all.n, stReady: f.old >= 30 && f.late.n >= 10, stSmall: !(f.old >= 30 && f.late.n >= 10), stBack: () => this.setState({ tab: 'back' }), stGood: good, stBad: bad, stNoGood: !good.length, stNoBad: !bad.length,
       stTabs: STUDY_BY.map(([k, name]) => ({ name, ...btn(by === k), go: () => this.setState({ stBy: k }) })),
       stRows: f.rows.filter((r) => r.by === by).sort((a, b) => b.all.avg - a.all.avg).map((r) => { const w = Math.min(50, Math.abs(r.all.avg) / top * 50); return { name: r.name, sub: r.all.won + ' of ' + r.all.n + ' won', v: per(r.all.avg), color: tone(r.all.avg), left: (r.all.avg > 0 ? 50 : 50 - w) + '%', w: w + '%', fade: r.held ? 1 : 0.4, say: say(r), sayFg: r.held ? tone(r.side) : '#a3a3a3' }; }),
       stActs: [['show', 'Only show me', 'Changes nothing in how the bot trades.'], ['half', 'Trade weak ones smaller', 'Setups in a losing group get half size.'], ['skip', 'Skip weak ones', 'Setups in a losing group are not traded.']].map(([k, name, text]) => ({ name, text, on: act === k, edge: act === k ? '#ffd21f' : '#4a4a4a', dot: act === k ? '#ffd21f' : 'transparent', go: () => this.setState({ study: k }) })),
@@ -530,7 +530,6 @@ class Component extends DCLogic {
     const g = this.grab, d = this.spread();
     if (g.kind === 'axis') this.view({ stretch: g.stretch * Math.exp((g.y - e.clientY) / 150) });
     else if (d && g.gap) this.view({ zoom: g.zoom * g.gap / d });
-    else if (!d && !g.gap) this.view({ back: g.back + (e.clientX - g.x) / g.width * g.zoom * 1.14 });
   }
 
   // ---- why is it trading, or not? ----
@@ -900,12 +899,12 @@ class Component extends DCLogic {
       feed: s.feed || (s.money ? 'Real account ' + REAL : 'Demo account ' + ACC) + ', made-up prices',
       canSwitch: !!s.account, goLogin: () => this.openLogin(), isHome: s.tab === 'home', isCharts: s.tab === 'charts', ...this.perkView(s), ...this.studyView(s), ...this.pastView(s, paint), ...this.backView(s), ...this.readyView(s),
       hours: HOURS.map((h) => { const on = s.hours[h.key], now = ses.includes(h); return { name: h.name, time: h.key === 'any' ? 'Day and night, for testing' : hhmm(h.a) + ' to ' + hhmm(h.b) + (now ? (this.clock < h.a ? ', getting ready' : ', now') : h.prep ? ', setups from ' + hhmm(h.a - h.prep) : ''), color: now ? yellow : '#b5b5b5', on, label: (on ? 'Stop trading ' : 'Trade ') + h.name, swText: on ? 'On' : 'Off', swBg: on ? yellow : '#262626', swFg: on ? '#0d0d0d' : '#fff', flip: () => this.setState((q) => ({ hours: { ...q.hours, [h.key]: !q.hours[h.key] } })) }; }),
-      menu: [['home', 'Dashboard'], ['charts', 'Charts'], ['plan', 'Strategy'], ['perks', 'Bot perks'], ['past', 'Trade history'], ...(this.live ? [] : [['study', 'Trade study']]), ['back', 'Backtest'], ['set', 'Settings']].map(([k, name]) => ({ name, on: s.tab === k, go: () => this.setState({ tab: k, hover: null }), fg: s.tab === k ? '#fff' : '#c4c4c4', back: s.tab === k ? '#2b2b2b' : 'transparent', d: ICONS[k] })),
+      menu: [['home', 'Dashboard'], ['charts', 'Charts'], ['plan', 'Strategy'], ['perks', 'Bot perks'], ['past', 'Trade history'], ...(this.live && !s.ai ? [] : [['study', 'Trade study']]), ['back', 'Backtest'], ['set', 'Settings']].map(([k, name]) => ({ name, on: s.tab === k, go: () => this.setState({ tab: k, hover: null }), fg: s.tab === k ? '#fff' : '#c4c4c4', back: s.tab === k ? '#2b2b2b' : 'transparent', d: ICONS[k] })),
       watch: MARKETS.filter((k) => !this.sims[k.key].off && (s.on[k.key] || k.key === s.view)).map((k) => ({ name: k.name, here: k.key === s.view, bg: k.key === s.view ? yellow : '#262626', fg: k.key === s.view ? '#0d0d0d' : '#fff', see: () => { this.sims[k.key].dom = null; this.setState({ view: k.key, hover: null, back: 0 }); } })),
       groups: ['Metals', 'Indices', ...GROUPS.filter((g) => g !== 'Metals' && g !== 'Indices')].map((name) => ({ name, isMetals: name === 'Metals', markets: [...MARKETS.filter((k) => CORE.includes(k.key)), ...s.added.map((q) => MORE.find((k) => k.key === q))].filter((k) => this.groupOf(k) === name).map((k) => {
         const x = this.sims[k.key], on = !!s.on[k.key], t = s.open.find((o) => o.mk === k.key), here = s.view === k.key;
-        const status = x.off ? 'Not on this account' : t ? 'In a ' + this.word(t.dir) + ', ' + this.money(t.p, true) : !on ? 'Off' : !s.running ? 'Bot stopped' : x.setup ? 'Holding ' + this.word(x.setup.dir) + ' setup' : 'Scanning';
-        return { extra: !CORE.includes(k.key), drop: () => this.dropPair(k.key), dropLabel: 'Remove ' + k.name, name: k.name, sym: k.sym, status, here, price: x.off ? 'No price' : x.price.toLocaleString('en-US', { minimumFractionDigits: k.dec, maximumFractionDigits: k.dec }), color: t ? (t.p < 0 ? downText : up) : on && x.setup ? yellow : '#b5b5b5', border: here ? '2px solid ' + yellow : '2px solid #363636',
+        const status = x.off ? 'Not on this account' : t ? 'In a ' + this.word(t.dir) + ', ' + this.money(t.p, true) : !on ? 'Off' : !s.running ? 'Bot stopped' : x.setup ? 'Holding ' + this.word(x.setup.dir) : 'Scanning';
+        return { extra: !CORE.includes(k.key), own: CORE.includes(k.key), drop: () => this.dropPair(k.key), dropLabel: 'Remove ' + k.name, name: k.name, sym: k.sym, status, here, price: x.off ? 'No price' : x.price.toLocaleString('en-US', { minimumFractionDigits: k.dec, maximumFractionDigits: k.dec }), color: t ? (t.p < 0 ? downText : up) : on && s.running && x.setup ? yellow : '#c4c4c4', dot: t ? (t.p < 0 ? downText : up) : !on || !s.running || x.off ? '#6a6a6a' : x.setup ? yellow : '#fff', edge: here ? yellow : 'transparent', border: here ? '2px solid ' + yellow : '2px solid #363636',
           on, label: (on ? 'Stop trading ' : 'Trade ') + k.name, swText: on ? 'On' : 'Off', swBg: on ? yellow : '#262626', swFg: on ? '#0d0d0d' : '#fff',
           see: () => { if (x.off) return; x.dom = null; this.setState({ view: k.key, tab: 'home', hover: null, back: 0 }); }, flip: () => this.setState((q) => ({ on: { ...q.on, [k.key]: !q.on[k.key] } })) };
       }) })).filter((g) => g.markets.length),

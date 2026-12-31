@@ -102,7 +102,7 @@ def busy(n,f,st,c):
     if f==1 and c>1000: s=mt5.C[n];s.append([s[-1][0]+60,*[s[-1][4]]*4])
     return r
 mt5.copy_rates_from_pos=busy;test(long,str(D0),40);ok("new candles do not keep it waiting",not b.test["busy"] and time.time()-t9<35,(round(time.time()-t9),b.test["error"]))
-mt5.copy_rates_from_pos=lambda n,f,st,c:None if c>3000 else real(n,f,st,c);ok("chart limit in MetaTrader 5",bool(test(str(prev),str(prev))),b.test["error"]);mt5.copy_rates_from_pos=real
+mt5.copy_rates_from_pos=lambda n,f,st,c:None if c>4000 else real(n,f,st,c);ok("chart limit in MetaTrader 5",bool(test(str(prev),str(prev))),b.test["error"]);mt5.copy_rates_from_pos=real
 test(str(prev),str(prev))
 r=json.loads(b.test_result or b"null");ok("backtest",bool(r) and r["at"] and r["candles"]>0 and r["mins"]==1 and "events" in r and all("stops" in t for t in r["trades"]),b.test["error"] or (len(r["events"]),len(r["setups"]),len(r["trades"])))
 print("FAILED:",bad)

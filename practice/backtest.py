@@ -247,7 +247,7 @@ class Backtest:
             m.setup = u
             return m.cancel(no)
         self.note("entered", m)
-        x = dict(id=f"{k}{self.now}", kind=kind_of(u["g"]), stops=[[self.minute(self.now), stop]], mk=k, name=m.name, dir=dirn, lots=lots, t0=self.minute(self.now), entry=price, stop=stop, stopNow=stop, target=target, value=d["value"] * lots, now=price, p=0.0)
+        x = dict(id=f"{k}{self.now}", gap=round(spread / planned, 4) if planned else 1, r0=loss, kind=kind_of(u["g"]), stops=[[self.minute(self.now), stop]], mk=k, name=m.name, dir=dirn, lots=lots, t0=self.minute(self.now), entry=price, stop=stop, stopNow=stop, target=target, value=d["value"] * lots, now=price, p=0.0)
         self.open.append(x)
         # The rest of this minute: only the bad side counts, because the order inside a minute is unknown.
         if dirn > 0 and b["l"] <= stop or dirn < 0 and b["h"] + spread >= stop:
@@ -304,7 +304,7 @@ class Backtest:
             if self.cfg["on"].get(k):
                 d = self.data[k]
                 charts[k] = dict(val=d["value"], dec=d["dec"], sym=d["sym"], c=[[self.minute(b["t"]), b["o"], b["h"], b["l"], b["c"]] for b in between(d["m1"], self.begin, self.begin + 60 * (max(1439, until) + 1))])
-        keep = ("stops", "mk", "name", "dir", "lots", "t0", "t1", "entry", "stop", "target", "exit", "p", "why", "open")
+        keep = ("kind", "gap", "r0", "stops", "mk", "name", "dir", "lots", "t0", "t1", "entry", "stop", "target", "exit", "p", "why", "open")
         return dict(events=self.events[-20000:], setups=self.setups, news=self.news is not None or self.cfg["news"], mins=self.sec // 60, day=day_name(day), today=day == today, until=min(1439, self.minute(self.now)), tf=self.tf, risk=self.cfg["risk"], start=self.start, candles=sum(c[0] < 1440 for x in charts.values() for c in x["c"]),
                     trades=[{n: x[n] for n in keep} for x in sorted(self.trades, key=lambda x: x["t0"])], charts=charts,
                     seen={n: self.seen[n] for n in ("sweeps", "held", "entered")}, why=self.why.most_common(4))

@@ -21,7 +21,7 @@ page='''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
 <p class="small">Already logged in inside MetaTrader 5? The app connects by itself. Keep MetaTrader 5 open while the bot runs, with Algo Trading green.</p></div>
 <div id="app" hidden></div>
 <script>
-const SENT = ['on', 'hours', 'limit', 'risk', 'max', 'tf', 'running', 'be', 'beAt', 'trail', 'trailAt', 'trailGap', 'learn', 'news', 'newsPre', 'newsPost', 'proj'], hold = {}, holdPerk = {};
+const SENT = ['on', 'hours', 'limit', 'risk', 'max', 'tf', 'running', 'be', 'beAt', 'trail', 'trailAt', 'trailGap', 'learn', 'news', 'newsPre', 'newsPost', 'proj', 'study'], hold = {}, holdPerk = {};
 const post = (path, d) => fetch(path, { method: 'POST', headers: { 'X-Bot': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }).catch(() => {});
 class DCLogic {
   constructor(p) { this.props = p; }
@@ -170,7 +170,7 @@ async function poll() {
     C.clock = d.clock; C.weekend = d.weekend; C.cur = ({ USD: '$', GBP: '\\u00a3', EUR: '\\u20ac' })[d.account.currency] || d.account.currency + ' ';
     const s = C.state, now = Date.now();
     for (const k of SENT) if (!(hold[k] > now)) s[k] = d[k];
-    Object.assign(s, { algo: d.algo, block: d.block, last: d.last, small: d.small, trial: d.trial, seen: d.seen, passed: d.passed, open: d.open.map((t) => { t = { ...t }; for (const p of ['be', 'trail']) { const h = holdPerk[t.id + p]; if (h && h.until > now) t[p] = h.v; } return t; }), closed: d.closed, today: d.today, lessons: d.lessons, clashes: d.clashes, newsBad: d.newsBad, symWait: !all.length, dayList: d.days.map((x) => ({ ...x })), account: d.account, money: d.real, ...(d.ask && now > asking ? { ask: d.ask } : {}), feed: 'MetaTrader 5 ' + (d.real ? 'real' : 'demo') + ' account ' + d.account.login });
+    C.found = d.found; Object.assign(s, { ai: !!d.ai, algo: d.algo, block: d.block, last: d.last, small: d.small, trial: d.trial, seen: d.seen, passed: d.passed, open: d.open.map((t) => { t = { ...t }; for (const p of ['be', 'trail']) { const h = holdPerk[t.id + p]; if (h && h.until > now) t[p] = h.v; } return t; }), closed: d.closed, today: d.today, lessons: d.lessons, clashes: d.clashes, newsBad: d.newsBad, symWait: !all.length, dayList: d.days.map((x) => ({ ...x })), account: d.account, money: d.real, ...(d.ask && now > asking ? { ask: d.ask } : {}), feed: 'MetaTrader 5 ' + (d.real ? 'real' : 'demo') + ' account ' + d.account.login });
     const pl = [...d.open, ...d.closed].reduce((a, t) => a + t.p, 0); if (s.dayList.length) s.dayList[s.dayList.length - 1].v = pl;
     NEWS.splice(0, NEWS.length, ...d.newsList); lastMsg = d.pairMsg; if (d.pairMsg !== said) { said = d.pairMsg; s.addMsg = d.pairMsg; }
     if (!C.sims[s.view] || C.sims[s.view].off) s.view = (MARKETS.find((k) => s.on[k.key] && !C.sims[k.key].off) || MARKETS.find((k) => !C.sims[k.key].off)).key;

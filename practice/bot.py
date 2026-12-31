@@ -9,6 +9,7 @@ import MetaTrader5 as mt5
 from backtest import Backtest, Bars, Days, Loud, perk_stop, trade_cash
 from news import News
 from pairs import describe, money_in, starts
+import study
 from strategy import MARKETS, key_levels, kind_of, word
 
 BACK = 92  # how many days back a backtest can go: 3 months
@@ -24,6 +25,8 @@ FRAMES = {"1m": mt5.TIMEFRAME_M1, "5m": mt5.TIMEFRAME_M5, "15m": mt5.TIMEFRAME_M
 HOURS = {"lo": (LONDON, 480, 600), "no": (NEW_YORK, 570, 690), "lc": (LONDON, 900, 1020), "nc": (NEW_YORK, 900, 960), "any": (LONDON, 0, 1440)}  # any: for testing, off until switched on
 PREP = {"no": 10}  # minutes before the open when the bot starts finding setups, without entering
 LIMITS = {"limit": (50, 1000), "risk": (0.25, 3), "max": (1, 10), "beAt": (1, 1e6), "trailAt": (0, 1e6), "trailGap": (1, 1e6), "newsPre": (0, 240), "newsPost": (0, 240)}
+AI = True  # Trade study is only in version 9
+STUDY_FILE = os.path.join(DATA, "study.json")
 SWITCHES = ("be", "trail", "learn", "news", "proj")
 CORE = {m["key"] for m in MARKETS}
 ADDED = 20  # charts you can add. Every chart is read twice a second, so there has to be an end to it.
@@ -89,6 +92,10 @@ class Bot:
         self.quit, self.seen_at, self.bye_at = False, 0, 0
         self.test, self.test_result, self.test_days = dict(n=0, busy=False, error=""), None, []
         self.real, self.allow = False, None  # is this a real account, and your permission to trade it. Never saved.
+        self.found, self.tested = study.learn([]), dict(tf="", trades=[])  # what Trade study found, and the backtest trades it learns from
+        if AI:
+            self.cfg.setdefault("study", "show")
+            self.load_study()
         self.loading = None  # candles being read for a backtest
 
     @property
@@ -119,6 +126,8 @@ class Bot:
         c = d.get("broker")
         if isinstance(c, list) and len(c) == 2 and isinstance(c[0], str) and isinstance(c[1], int) and abs(c[1]) <= 14 * 3600:
             self.cfg["broker"] = c
+        if AI and d.get("study") in ("show", "half", "skip"):
+            self.cfg["study"] = d["study"]
         if d.get("tf") in FRAMES:
             self.cfg["tf"] = d["tf"]
 
@@ -497,8 +506,56 @@ class Bot:
             for k, name in ((t["kind"], NAMES.get(t["kind"])), (t["mk"], t.get("name"))):
                 x = score.setdefault(k, dict(n=0, w=0, r=0.0, name=name))
                 x["n"], x["w"], x["r"] = x["n"] + 1, x["w"] + (t["p"] > 0), x["r"] + t["p"] / t["risk"]
+        if AI:
+            self.learn()
         self.lessons, self.hist_json = score, json.dumps(rows).encode()
         self.hist_n += 1
+
+    # ---- trade study ----
+    def load_study(self):
+        try:
+            with open(STUDY_FILE, encoding="utf-8") as f:
+                d = json.load(f)
+            study.learn(d["trades"])
+            self.tested = dict(tf=str(d["tf"]), trades=d["trades"])
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            write_log(f"study file could not be read, so it starts again: {e!r}")
+
+    @staticmethod
+    def session(at):
+        """The trading hours a trade was opened in, or nothing."""
+        return next(iter(open_hours({k: k != "any" for k in HOURS}, at, early=False)), "")
+
+    def learn(self):
+        """Your own closed trades, plus the backtest trades. One that is in both counts once, as your own."""
+        mine = []
+        for t in [*self.others, *self.book["trades"].values()]:
+            if not t.get("risk") or not t.get("kind") or t["why"] == "closed by you" or (t.get("utc") or t["end"]) <= self.cfg["forgot"]:
+                continue
+            mine.append(dict(t=t.get("in") or t.get("utc") or t["end"], r=t["p"] / t["risk"], kind=t["kind"], mk=t["mk"], name=t.get("name") or t["mk"], at=t.get("at"), gap=t.get("gap"), dir=t["side"].lower()))
+        took = {}
+        for t in mine:
+            took.setdefault((t["mk"], t["dir"]), []).append(t["t"])
+        tests = [t for t in self.tested["trades"] if not any(abs(t["t"] - x) < 600 for x in took.get((t["mk"], t["dir"]), ()))]
+        self.found = dict(study.learn(mine + tests), mine=len(mine), tests=len(tests))
+
+    def study_test(self, days, tf):
+        """Keep a finished backtest's trades to learn from. days: (date, that day's result). Testing a day again replaces it."""
+        rows, seen = [], set()
+        for day, r in days:
+            seen.add(day)
+            start = int(datetime.fromisoformat(day).replace(tzinfo=LONDON).timestamp())
+            for x in r["trades"]:
+                if x["open"] or not x["r0"]:
+                    continue
+                at = start + x["t0"] * 60
+                rows.append(dict(day=day, t=at, r=round(x["p"] / x["r0"], 3), kind=x["kind"], mk=x["mk"], name=x["name"], at=self.session(at), gap=study.spread_size(x["gap"], 1), dir="buy" if x["dir"] > 0 else "sell"))
+        kept = [t for t in self.tested["trades"] if t["day"] not in seen] if self.tested["tf"] == tf else []
+        oldest = (london_day() - timedelta(days=370)).isoformat()
+        self.tested = dict(tf=tf, trades=[t for t in kept if t["day"] >= oldest] + rows)
+        save_file(STUDY_FILE, self.tested)
 
     def losing(self, k, g):
         """Which of this chart and this kind of box lose money so far. Judged only after enough trades."""
@@ -571,7 +628,7 @@ class Bot:
             row = dict(id=pid, sym=d.symbol, side="Buy" if d.type == mt5.DEAL_TYPE_BUY else "Sell", lots=f"{d.volume:.2f}", p=round(t["p"], 2), why=t["why"],
                        entry=f"{d.price:,.{digits}f}", exit=f"{t['exit']:,.{digits}f}", end=t["end"], utc=was.get("utc") or (t["end"] - self.offset if self.offset is not None else 0),
                        mk=was.get("mk") or keys.get(d.symbol, "x:" + d.symbol), name=was.get("name") or next((x["name"] for x in self.infos if x["key"] == keys.get(d.symbol)), d.symbol),
-                       **{k: about.get(k) for k in ("kind", "risk", "stop", "stop0", "trailed")})
+                       **{k: about.get(k) for k in ("kind", "risk", "stop", "stop0", "trailed", *(("at", "gap", "in") if AI else ()))})
             if row != was:
                 saved[str(pid)], changed = row, True
             if day == today:
@@ -651,6 +708,10 @@ class Bot:
             no = "already in a trade here"
         if not no and not self.cfg["news"]:
             no = self.news_block(k, sym)
+        about = dict(at=self.session(time.time()), gap=study.spread_size(tick.ask - tick.bid, abs(u["entry"] - u["stop"])))
+        found = study.weak(self.found, dict(about, kind=kind_of(u["g"]), mk=k, dir="buy" if d > 0 else "sell")) if AI and self.cfg["study"] != "show" else []
+        if not no and found and self.cfg["study"] == "skip":
+            no = "Trade study says this loses: " + ", ".join(found)
         if not no and len(self.open) >= self.cfg["max"]:
             n = len(self.open)
             self.clash(m, f"price hit the {word(d)} setup, but {n} trade{' is' if n == 1 else 's are'} already open, your maximum. Setup dropped.")
@@ -665,7 +726,7 @@ class Bot:
         per_lot = mt5.order_calc_profit(kind, sym, 1.0, price, u["stop"])
         if per_lot is None or per_lot >= 0:
             return self.skip(m, "could not work out the risk")
-        weak = self.losing(k, u["g"]) if self.cfg["learn"] else []
+        weak = list(dict.fromkeys((self.losing(k, u["g"]) if self.cfg["learn"] else []) + found))
         cash = trade_cash(mt5.account_info().balance, self.cfg) * (0.5 if weak else 1)
         step = info.volume_step
         lots = round(min(math.floor(cash / -per_lot / step + 1e-9) * step, info.volume_max), 8)
@@ -692,7 +753,7 @@ class Bot:
             stop = round(u["stop"], info.digits)
             for n in new or [res.order]:  # it can take a moment to show up as a trade, under the number of its order
                 self.book["live"][str(n)] = dict(stop0=stop, stop=stop, be=bool(u.get("be", self.cfg["be"])), trail=bool(u.get("trail", self.cfg["trail"])),
-                                                 trailed=False, kind=kind_of(u["g"]), risk=round(-per_lot * lots, 2))
+                                                 trailed=False, kind=kind_of(u["g"]), risk=round(-per_lot * lots, 2), **(dict(about, **{"in": int(time.time())}) if AI else {}))
             self.save_book()
             other = next((p for p in self.open if p["mk"] == m.pal and p["dir"] != d), None)
             if other:
@@ -940,7 +1001,11 @@ class Bot:
         def work():
             error, out = "", None
             try:
-                out = json.dumps(dict(job.run(first, last, today), at=at)).encode()
+                got = job.run(first, last, today)
+                out = json.dumps(dict(got, at=at)).encode()
+                if AI:
+                    days = [(first.isoformat(), got)] if first == last else [(x["date"], json.loads(zlib.decompress(z))) for x, z in zip(got["days"], job.days)]
+                    self.jobs.put(("study", dict(days=days, tf=got["tf"])))
             except ValueError as e:
                 error = str(e)
             except Exception as e:
@@ -967,6 +1032,10 @@ class Bot:
                 continue
             if kind == "backtest":
                 self.backtest(d.get("from"), d.get("to"))
+                continue
+            if kind == "study":
+                self.study_test(d["days"], d["tf"])
+                self.learn()
                 continue
             if kind == "try":
                 self.try_trade(info, block)
@@ -1041,7 +1110,7 @@ class Bot:
                            setup=dict(gi=next((n for n, g in enumerate(m.gaps) if g is u["g"]), 0), **{x: u[x] for x in ("dir", "entry", "stop", "target", "liq", "sweep", "at", "be", "trail") if x in u}, ok=u.get("ok") == self.terms(u)) if u else None)
         t = datetime.now(LONDON)
         extra = [dict({k: x[k] for k in ("key", "name", "sym", "group", "pal")}, added=x["key"][2:] in self.cfg["added"]) for x in self.infos if x["key"] not in CORE]
-        return dict(extra=extra, pairMsg=self.pair_msg, symN=self.sym_n, histN=self.hist_n, today=self.today, lessons=self.lessons, clashes=self.clashes if self.clash_day == t.date() else [],
+        return dict(**(dict(ai=True, found=self.found) if AI else {}), extra=extra, pairMsg=self.pair_msg, symN=self.sym_n, histN=self.hist_n, today=self.today, lessons=self.lessons, clashes=self.clashes if self.clash_day == t.date() else [],
                     newsList=self.news_view(), newsBad="" if self.calendar.ok() else "Loading news times." if self.calendar.busy else "News times could not be loaded.",
                     ready=bool(sims), why="" if sims else "Loading charts from MetaTrader 5.", sims=sims, clock=t.hour * 60 + t.minute, weekend=t.weekday() > 4,
                     hoursAt=self.hours_view(), account=dict(login=info.login, server=info.server, currency=info.currency, balance=info.balance, equity=info.equity),
