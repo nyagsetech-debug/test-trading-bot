@@ -196,6 +196,16 @@ Real money</button>
 <sc-if value="{{ hMore }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #a3a3a3">{{ hMore }}</p></sc-if>
 </main>
 </sc-if>
+<sc-if value="{{ isStudy }}" hint-placeholder-val="{{ false }}">
+<main style="padding: 28px clamp(16px, 3vw, 40px) 48px; display: flex; flex-direction: column; gap: 36px">
+<div style="max-width: 70ch"><h2 style="margin: 0; font-size: 28px">Trade study</h2><p style="margin: 6px 0 0; color: #a3a3a3">What wins and what loses, from {{ stCount }} made-up trades. Amounts are the average result for every $100 risked.</p></div>
+<div style="display: flex; flex-wrap: wrap; gap: 28px 56px"><div style="flex: 1 1 320px; min-width: 0"><h3 style="margin: 0 0 8px; font-size: 20px; color: #3ddc6b">Winning</h3><sc-if value="{{ stNoGood }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding-top: 12px; border-top: 1px solid #2b2b2b; color: #a3a3a3">Nothing clear yet.</p></sc-if><sc-for list="{{ stGood }}" as="g" hint-placeholder-count="2"><div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-top: 1px solid #2b2b2b"><span><strong>{{ g.name }}</strong><br><span style="font-size: 14px; color: #a3a3a3">{{ g.sub }}</span></span><strong style="font-size: 20px; white-space: nowrap; color: #3ddc6b">{{ g.v }}</strong></div></sc-for></div><div style="flex: 1 1 320px; min-width: 0"><h3 style="margin: 0 0 8px; font-size: 20px; color: #ff5a50">Losing</h3><sc-if value="{{ stNoBad }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding-top: 12px; border-top: 1px solid #2b2b2b; color: #a3a3a3">Nothing clear yet.</p></sc-if><sc-for list="{{ stBad }}" as="g" hint-placeholder-count="2"><div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-top: 1px solid #2b2b2b"><span><strong>{{ g.name }}</strong><br><span style="font-size: 14px; color: #a3a3a3">{{ g.sub }}</span></span><strong style="font-size: 20px; white-space: nowrap; color: #ff5a50">{{ g.v }}</strong></div></sc-for></div></div>
+<section><h3 style="margin: 0 0 12px; font-size: 20px">Every group</h3><div role="group" aria-label="Group trades by" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px"><sc-for list="{{ stTabs }}" as="k" hint-placeholder-count="5"><button onClick="{{ k.go }}" aria-pressed="{{ k.on }}" style="min-height: 44px; padding: 0 16px; border: 0; border-radius: 6px; font-weight: 600; background: {{ k.bg }}; color: {{ k.fg }}">{{ k.name }}</button></sc-for></div>
+<sc-for list="{{ stRows }}" as="g" hint-placeholder-count="4"><div style="display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; padding: 12px 0; border-top: 1px solid #2b2b2b"><div style="flex: 1 1 170px"><strong>{{ g.name }}</strong><br><span style="font-size: 14px; color: #a3a3a3">{{ g.sub }}</span></div><div aria-hidden="true" style="flex: 3 1 220px; height: 16px; position: relative; background: #1d1d1d; border-radius: 3px"><div style="position: absolute; top: 0; bottom: 0; left: {{ g.left }}; width: {{ g.w }}; background: {{ g.color }}; opacity: {{ g.fade }}; border-radius: 3px"></div><div style="position: absolute; left: 50%; top: -4px; bottom: -4px; width: 1px; background: #a3a3a3"></div></div><div style="flex: 0 0 84px; text-align: right; font-weight: 700; color: {{ g.color }}">{{ g.v }}</div><div style="flex: 0 0 150px; font-size: 15px; color: {{ g.sayFg }}">{{ g.say }}</div></div></sc-for></section>
+<div style="display: flex; flex-wrap: wrap; gap: 36px 56px"><section style="flex: 1 1 320px; min-width: 0"><h3 style="margin: 0; font-size: 20px">Does it hold up?</h3><p style="margin: 6px 0 14px; max-width: 60ch; color: #a3a3a3">It learned from the oldest {{ stOld }} trades. Then it was tested on the newest {{ stNew }}, which it had not seen.</p><sc-for list="{{ stTest }}" as="t" hint-placeholder-count="2"><div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-top: 1px solid #2b2b2b"><span><strong>{{ t.k }}</strong><br><span style="font-size: 14px; color: #a3a3a3">{{ t.n }}</span></span><strong style="font-size: 26px; color: {{ t.color }}">{{ t.v }}</strong></div></sc-for></section>
+<section style="flex: 1 1 320px; min-width: 0"><h3 id="stq" style="margin: 0 0 12px; font-size: 20px">What should the bot do with it?</h3><div role="radiogroup" aria-labelledby="stq" style="display: flex; flex-direction: column; gap: 10px"><sc-for list="{{ stActs }}" as="a" hint-placeholder-count="3"><button role="radio" aria-checked="{{ a.on }}" onClick="{{ a.go }}" style="padding: 12px 16px; min-height: 44px; border: 2px solid {{ a.edge }}; border-radius: 8px; background: #1d1d1d; color: #fff; text-align: left; display: flex; gap: 12px; align-items: flex-start"><span aria-hidden="true" style="flex: none; width: 18px; height: 18px; margin-top: 3px; border: 2px solid #a3a3a3; border-radius: 50%; padding: 3px; background: {{ a.dot }}; background-clip: content-box"></span><span><strong style="display: block">{{ a.name }}</strong><span style="font-size: 15px; color: #c4c4c4">{{ a.text }}</span></span></button></sc-for></div><p style="margin: 12px 0 0; font-size: 15px; color: #a3a3a3">It never raises your risk or your daily loss limit.</p></section></div>
+</main>
+</sc-if>
 <sc-if value="{{ isBack }}" hint-placeholder-val="{{ false }}">
 <main style="padding: 28px clamp(16px, 3vw, 40px) 48px; display: flex; flex-direction: column; gap: 28px">
 <div style="display: flex; flex-wrap: wrap; gap: 20px 40px; align-items: flex-end; justify-content: space-between">
@@ -341,6 +351,16 @@ const NEWS = [
 ];
 const KINDS = { ob: 'Order blocks', brk: 'Breakers', bpr: 'Overlapping gaps', flip: 'Flipped gaps', gap: 'Plain gaps', rb: 'Rejection blocks' }, ENOUGH = 20;
 // Made-up scores so the preview has something to show: trades, wins, total result in times the risk.
+// Made-up trades for the Trade study page, three months of them, each with its result per 1 risked. The page works its findings out from these.
+const STUDY_BY = [['kind', 'Setup', KINDS], ['mk', 'Market', { gold: 'Gold', sil: 'Silver', nas: 'Nasdaq', spx: 'S&P 500', eur: 'Euro', gbp: 'Pound' }], ['at', 'Time of day', { lo: 'London open', no: 'New York open', lc: 'London close', nc: 'New York close' }], ['gap', 'Spread', { low: 'Low spread', mid: 'Normal spread', high: 'High spread' }], ['dir', 'Buy or sell', { buy: 'Buys', sell: 'Sells' }]];
+const STUDY = (() => {
+  let q = 4242; const R = () => (q = q * 16807 % 2147483647) / 2147483647, one = (o) => { let x = R(); for (const [k, w] of o) if ((x -= w) < 0) return k; return o[0][0]; };
+  const lift = { bpr: 0.16, gap: -0.12, no: 0.08, nc: -0.14, high: -0.16, gold: 0.05 };
+  return Array.from({ length: 460 }, () => {
+    const t = { kind: one([['gap', .3], ['ob', .22], ['bpr', .2], ['flip', .14], ['brk', .1], ['rb', .04]]), mk: one([['gold', .28], ['nas', .28], ['spx', .16], ['eur', .12], ['gbp', .1], ['sil', .06]]), at: one([['lo', .3], ['no', .35], ['lc', .2], ['nc', .15]]), gap: one([['low', .35], ['mid', .43], ['high', .22]]), dir: one([['buy', .5], ['sell', .5]]) };
+    const win = R() < 0.29 + Object.values(t).reduce((a, k) => a + (lift[k] || 0), 0); return { ...t, r: win ? 2 + R() * 1.6 : R() < 0.15 ? 0 : -1 };
+  });
+})();
 const LESSONS = { ob: { n: 26, w: 10, r: 7.5 }, gap: { n: 24, w: 5, r: -6 }, bpr: { n: 12, w: 4, r: 1 }, gold: { n: 31, w: 12, r: 6 }, nas: { n: 28, w: 7, r: -4.5 } };
 // Small pictures: each step of a trade, and the menu.
 const STEPS = [
@@ -351,7 +371,7 @@ const STEPS = [
 ];
 const ICONS = {
   home: 'M4 20V10l8-6 8 6v10z', charts: 'M7 3v4M7 15v5M4.5 7h5v8h-5zM17 4v3M17 17v4M14.5 7h5v10h-5z', plan: 'M6 4h12v16H6zM9 9h6M9 13h6', perks: 'M4 7h10M18 7h2M16 5v4M4 17h2M10 17h10M8 15v4',
-  past: 'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 8v4l3 2', back: 'M4 12a8 8 0 1 0 3-6M4 4v5h5', set: 'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2 2M16.4 16.4l2 2M18.4 5.6l-2 2M7.6 16.4l-2 2'
+  study: 'M4 20h16M7 20v-7M12 20V6M17 20v-10', past: 'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 8v4l3 2', back: 'M4 12a8 8 0 1 0 3-6M4 4v5h5', set: 'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2 2M16.4 16.4l2 2M18.4 5.6l-2 2M7.6 16.4l-2 2'
 };
 class Component extends DCLogic {
   constructor(p) {
@@ -662,6 +682,35 @@ class Component extends DCLogic {
   // ---- bot perks: learn from wins, and news ----
   kindOf(g) { return g.kind === 'rb' ? 'rb' : g.kind === 'ob' ? (g.flip ? 'brk' : 'ob') : g.bpr ? 'bpr' : g.flip ? 'flip' : 'gap'; }
   // Judged only after enough trades. It can only cut size on losers, never go above the risk setting.
+  // ---- trade study (preview only so far): which groups of trades win or lose. Learned on the older trades, then checked on the newest 30%. ----
+  study() {
+    if (this.found) return this.found;
+    const T = STUDY, cut = Math.floor(T.length * 0.7), old = T.slice(0, cut), late = T.slice(cut);
+    const sum = (list) => { const n = list.length, avg = n ? list.reduce((a, t) => a + t.r, 0) / n : 0, sd = n > 1 ? Math.sqrt(list.reduce((a, t) => a + (t.r - avg) ** 2, 0) / (n - 1)) : 0; return { n, avg, won: list.filter((t) => t.r > 0).length, err: n > 1 ? sd / Math.sqrt(n) : 9 }; };
+    const base = sum(old), rows = STUDY_BY.flatMap(([by, , names]) => Object.entries(names).map(([key, name]) => {
+      const mine = (l) => l.filter((t) => t[by] === key), a = sum(mine(old)), b = sum(mine(late)), all = sum(mine(T)), sure = a.n >= 30 && Math.abs(a.avg) > 1.6 * a.err && (a.avg < 0 || a.avg - base.avg > a.err), // a winner must also beat the average trade
+        side = sure ? Math.sign(a.avg) : 0;
+      return { by, key, name, all, old: a, late: b, side, held: !!side && b.n >= 10 && Math.sign(b.avg) === side };
+    }));
+    const weak = rows.filter((r) => r.side < 0), kept = late.filter((t) => !weak.some((r) => t[r.by] === r.key));
+    return this.found = { rows, all: sum(T), old: old.length, late: sum(late), kept: sum(kept) };
+  }
+  // Why the study would hold back this setup right now, or nothing.
+  studyWeak(g) {
+    const m = this.sim, now = { kind: this.kindOf(g), mk: m.key, dir: g.dir > 0 ? 'buy' : 'sell', at: (HOURS.find((h) => h.key !== 'any' && this.clock >= h.a && this.clock < h.b) || {}).key };
+    return this.study().rows.filter((r) => r.side < 0 && r.held && now[r.by] === r.key).map((r) => r.name);
+  }
+  studyView(s) {
+    if (s.tab !== 'study' || this.live) return { isStudy: false };
+    const f = this.study(), by = s.stBy || 'kind', act = s.study || 'show', per = (x) => this.money(x * 100, true), tone = (x) => x > 0 ? '#3ddc6b' : '#ff5a50', top = Math.max(...f.rows.map((r) => Math.abs(r.all.avg)), 0.1);
+    const say = (r) => r.held ? (r.side > 0 ? 'Wins' : 'Loses') : r.side ? 'Did not repeat' : r.old.n < 30 ? 'Not enough trades' : 'Too close to call', pick = (side) => f.rows.filter((r) => r.held && r.side === side).sort((a, b) => side * (b.all.avg - a.all.avg)).map((r) => ({ name: r.name, sub: STUDY_BY.find((x) => x[0] === r.by)[1] + ', ' + r.all.n + ' trades', v: per(r.all.avg) }));
+    const btn = (on) => ({ on, bg: on ? '#ffd21f' : '#262626', fg: on ? '#0d0d0d' : '#fff' }), good = pick(1), bad = pick(-1);
+    return { isStudy: true, stCount: f.all.n, stGood: good, stBad: bad, stNoGood: !good.length, stNoBad: !bad.length,
+      stTabs: STUDY_BY.map(([k, name]) => ({ name, ...btn(by === k), go: () => this.setState({ stBy: k }) })),
+      stRows: f.rows.filter((r) => r.by === by).sort((a, b) => b.all.avg - a.all.avg).map((r) => { const w = Math.min(50, Math.abs(r.all.avg) / top * 50); return { name: r.name, sub: r.all.won + ' of ' + r.all.n + ' won', v: per(r.all.avg), color: tone(r.all.avg), left: (r.all.avg > 0 ? 50 : 50 - w) + '%', w: w + '%', fade: r.held ? 1 : 0.4, say: say(r), sayFg: r.held ? tone(r.side) : '#a3a3a3' }; }),
+      stActs: [['show', 'Only show me', 'Changes nothing in how the bot trades.'], ['half', 'Trade weak ones smaller', 'Setups in a losing group get half size.'], ['skip', 'Skip weak ones', 'Setups in a losing group are not traded.']].map(([k, name, text]) => ({ name, text, on: act === k, edge: act === k ? '#ffd21f' : '#4a4a4a', dot: act === k ? '#ffd21f' : 'transparent', go: () => this.setState({ study: k }) })),
+      stTest: [['Every trade', f.late], ['Without the weak ones', f.kept]].map(([k, x]) => ({ k, n: x.n + ' trades', v: per(x.avg), color: tone(x.avg) })), stOld: f.old, stNew: f.late.n };
+  }
   verdict(key) { const x = (this.state.lessons || {})[key]; return !x || x.n < ENOUGH ? 0 : x.r < 0 ? -1 : 1; }
   losing(g) { return [this.kindOf(g), this.sim.key].filter((k) => this.verdict(k) < 0).map((k) => KINDS[k] || this.sims[k].name); }
   learnFrom(t, p) {
@@ -705,13 +754,14 @@ class Component extends DCLogic {
       u.g.used = true;
       if (!live) m.setup = null;
       else {
-        const dist = Math.abs(u.entry - u.stop), plan = startOf(s) * s.risk / 100, weak = s.learn ? this.losing(u.g) : [], cash = (plan > s.limit ? s.limit / 2 : plan) * (weak.length ? 0.5 : 1), size = Math.floor(cash / (dist * m.val) * 100) / 100, loss = Math.round(dist * size * m.val * 100) / 100;
+        const dist = Math.abs(u.entry - u.stop), plan = startOf(s) * s.risk / 100, weak = [...(s.learn ? this.losing(u.g) : []), ...(s.study === 'half' ? this.studyWeak(u.g) : [])], cash = (plan > s.limit ? s.limit / 2 : plan) * (weak.length ? 0.5 : 1), size = Math.floor(cash / (dist * m.val) * 100) / 100, loss = Math.round(dist * size * m.val * 100) / 100;
         const day = closed.reduce((x, t) => x + t.p, 0) + open.reduce((x, t) => x + t.atStop, 0);
         const no = this.waiting(s) ? 'price got there before the open' : this.against(u.dir, true);
         const miss = (t) => { this.cancel(t); this.state.last = hhmm(this.clock) + ', ' + m.name + ': ' + t; };
         const nw = !s.news && this.newsNow(m.key, s);
         if (no) miss(no);
         else if (s.money && s.ask === 'each' && !u.ok) miss('price got there before you allowed it');
+        else if (s.study === 'skip' && this.studyWeak(u.g).length) miss('Trade study says this loses: ' + this.studyWeak(u.g).join(', '));
         else if (nw) miss(nw.name + ' news at ' + hhmm(nw.t) + ', and Trade on news is off');
         else if (day - loss < -s.limit) miss('it could break the daily loss limit');
         else if (open.length >= s.max) { this.clash('price hit the ' + this.word(u.dir) + ' setup, but ' + open.length + (open.length === 1 ? ' trade is' : ' trades are') + ' already open, your maximum. Setup dropped.'); miss('max open trades reached'); }
@@ -1124,9 +1174,9 @@ class Component extends DCLogic {
       marketTitle: m.name + ', ' + m.sym, spread: m.spread, chartTitle: active ? 'Bot looking for trades on ' + m.name : m.name + ', bot not trading',
       pickText: MARKETS.filter((k) => s.on[k.key]).length + ' of ' + (CORE.length + s.added.length) + ' switched on. The bot scans them all at the same time.',
       feed: s.feed || (s.money ? 'Real account ' + REAL : 'Demo account ' + ACC) + ', made-up prices',
-      canSwitch: !!s.account, goLogin: () => this.openLogin(), isHome: s.tab === 'home', isCharts: s.tab === 'charts', ...this.perkView(s), ...this.pastView(s, paint), ...this.backView(s), ...this.readyView(s),
+      canSwitch: !!s.account, goLogin: () => this.openLogin(), isHome: s.tab === 'home', isCharts: s.tab === 'charts', ...this.perkView(s), ...this.studyView(s), ...this.pastView(s, paint), ...this.backView(s), ...this.readyView(s),
       hours: HOURS.map((h) => { const on = s.hours[h.key], now = ses.includes(h); return { name: h.name, time: h.key === 'any' ? 'Day and night, for testing' : hhmm(h.a) + ' to ' + hhmm(h.b) + (now ? (this.clock < h.a ? ', getting ready' : ', now') : h.prep ? ', setups from ' + hhmm(h.a - h.prep) : ''), color: now ? yellow : '#b5b5b5', on, label: (on ? 'Stop trading ' : 'Trade ') + h.name, swText: on ? 'On' : 'Off', swBg: on ? yellow : '#262626', swFg: on ? '#0d0d0d' : '#fff', flip: () => this.setState((q) => ({ hours: { ...q.hours, [h.key]: !q.hours[h.key] } })) }; }),
-      menu: [['home', 'Dashboard'], ['charts', 'Charts'], ['plan', 'Strategy'], ['perks', 'Bot perks'], ['past', 'Trade history'], ['back', 'Backtest'], ['set', 'Settings']].map(([k, name]) => ({ name, on: s.tab === k, go: () => this.setState({ tab: k, hover: null }), fg: s.tab === k ? '#fff' : '#c4c4c4', back: s.tab === k ? '#2b2b2b' : 'transparent', d: ICONS[k] })),
+      menu: [['home', 'Dashboard'], ['charts', 'Charts'], ['plan', 'Strategy'], ['perks', 'Bot perks'], ['past', 'Trade history'], ...(this.live ? [] : [['study', 'Trade study']]), ['back', 'Backtest'], ['set', 'Settings']].map(([k, name]) => ({ name, on: s.tab === k, go: () => this.setState({ tab: k, hover: null }), fg: s.tab === k ? '#fff' : '#c4c4c4', back: s.tab === k ? '#2b2b2b' : 'transparent', d: ICONS[k] })),
       watch: MARKETS.filter((k) => !this.sims[k.key].off && (s.on[k.key] || k.key === s.view)).map((k) => ({ name: k.name, here: k.key === s.view, bg: k.key === s.view ? yellow : '#262626', fg: k.key === s.view ? '#0d0d0d' : '#fff', see: () => { this.sims[k.key].dom = null; this.setState({ view: k.key, hover: null, back: 0 }); } })),
       groups: ['Metals', 'Indices', ...GROUPS.filter((g) => g !== 'Metals' && g !== 'Indices')].map((name) => ({ name, isMetals: name === 'Metals', markets: [...MARKETS.filter((k) => CORE.includes(k.key)), ...s.added.map((q) => MORE.find((k) => k.key === q))].filter((k) => this.groupOf(k) === name).map((k) => {
         const x = this.sims[k.key], on = !!s.on[k.key], t = s.open.find((o) => o.mk === k.key), here = s.view === k.key;
