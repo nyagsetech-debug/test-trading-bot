@@ -16,7 +16,7 @@ const C=new Component({});window.draw=()=>{const f=document.createElement('div')
 (async()=>{const b=await chromium.launch();await Promise.all([['d',1280,800],['p',390,844]].map(async([k,w,hh])=>{const p=await b.newPage({viewport:{width:w,height:hh}});p.setDefaultTimeout(6000);p.on('pageerror',e=>console.log('ERR',e.message));await p.setContent(page0);
 const ov=()=>p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);const hit=(t)=>p.evaluate((t)=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t).click(),t);
 
-await p.evaluate(()=>{let q=11;Math.random=()=>(q=(q*16807)%2147483647)/2147483647;C.setState({playing:false,limit:1000})});await hit('Backtest');await hit('Test the day before');await p.waitForFunction(()=>C.state.bt&&!C.state.bt.busy,{timeout:20000});
+await p.evaluate(()=>{let q=11;Math.random=()=>(q=(q*16807)%2147483647)/2147483647;C.setState({playing:false,limit:1000})});await hit('Backtest');await hit('Day before');await hit('Start backtest');await p.waitForFunction(()=>C.state.bt&&!C.state.bt.busy,{timeout:20000});
 const r=await p.evaluate(()=>{const d=window.draw;window.draw=null;const q=C.state.bt,bad=[],T=q.trades;let beats=0,seenBuy=new Set(),stages=new Set(),titles=new Set(),shots=[],last=null;const view=()=>{const v=C.replayView(C.state),r=C.state.rp,t=Math.floor(r.q/4)*q.mins,done=r.q%4===3?t:t-q.mins;
 const nums=v.rpLog.map(l=>l.time);if(q.events.some(e=>e.t>done&&v.rpLog.length>q.events.filter(e=>e.t<=done).length))bad.push('future log');
 const exp=T.filter(x=>!x.open&&x.t1<=done).reduce((a,x)=>a+x.p,0);if(!T.some(x=>x.t0<=done&&(x.open||x.t1>done))&&v.rpFacts[0].v!==C.money(exp,true))bad.push('sum '+v.rpFacts[0].v+' '+exp);

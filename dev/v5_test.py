@@ -85,9 +85,24 @@ mt5.LESS.add("AAPL.us");b=B.Bot();turn();ok("broker without that share",[e["key"
 open(f1,"w").write('{"trades": 5');b=B.Bot();turn();ok("damaged history kept aside",os.path.exists(f1+".damaged") and b.state["ready"])
 blob="".join(open(os.path.join(r,x),errors="ignore").read() for r,_,fs in os.walk(D+"/p") for x in fs if x.endswith((".json",".log")));ok("no password word in files","password" not in blob.lower())
 # backtest result
-b.jobs.put(("backtest",dict(day="before")));turn()
-for _ in range(300):
-    if not b.test["busy"]: break
-    time.sleep(.1)
-r=json.loads(b.test_result or b"null");ok("backtest",bool(r) and r["mins"]==1 and "events" in r and all("stops" in t for t in r["trades"]),b.test["error"] or (len(r["events"]),len(r["setups"]),len(r["trades"])))
+def test(a,z,wait=30):
+    b.jobs.put(("backtest",{"from":a,"to":z}));t=time.time();turn()
+    while b.test["busy"] and time.time()-t<wait: turn();time.sleep(.02)
+    return json.loads(b.test_result or b"null")
+D0=B.london_day();prev=next(D0-B.timedelta(days=i) for i in range(1,4) if (D0-B.timedelta(days=i)).weekday()<5)
+for a,z in((None,"x"),("2020-01-01","2020-01-02"),(str(D0),str(prev)),(str(D0-B.timedelta(days=28)),str(D0))): test(a,z);ok("refused days "+str(a),b.test["error"] in("Pick the days to test first.","Pick days from the past 4 weeks."))
+# old candles still downloading: more come each time, and the bot waits for them
+real=mt5.copy_rates_from_pos;calls=[0]
+def slow(n,f,st,c):
+    calls[0]+=1;return real(n,f,st,min(c,400+calls[0]*60) if f==1 and c>1000 else c)
+mt5.copy_rates_from_pos=slow;r0=test(str(prev),str(prev),40);ok("waits for candles",bool(r0) and calls[0]>len(b.symbols),b.test["error"] or calls[0])
+long=str(D0-B.timedelta(days=27));t9=time.time()
+def busy(n,f,st,c):
+    r=real(n,f,st,c)
+    if f==1 and c>1000: s=mt5.C[n];s.append([s[-1][0]+60,*[s[-1][4]]*4])
+    return r
+mt5.copy_rates_from_pos=busy;test(long,str(D0),40);ok("new candles do not keep it waiting",not b.test["busy"] and time.time()-t9<35,(round(time.time()-t9),b.test["error"]))
+mt5.copy_rates_from_pos=lambda n,f,st,c:None if c>3000 else real(n,f,st,c);ok("chart limit in MetaTrader 5",bool(test(str(prev),str(prev))),b.test["error"]);mt5.copy_rates_from_pos=real
+test(str(prev),str(prev))
+r=json.loads(b.test_result or b"null");ok("backtest",bool(r) and r["at"] and r["candles"]>0 and r["mins"]==1 and "events" in r and all("stops" in t for t in r["trades"]),b.test["error"] or (len(r["events"]),len(r["setups"]),len(r["trades"])))
 print("FAILED:",bad)

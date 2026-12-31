@@ -107,10 +107,11 @@ function signed(x, ready) {
   if (!sign.error && ready) change = false;
 }
 C.tryTrade = () => { C.setState({ trial: { busy: true } }); post('/try', {}); };
-C.runBack = (day) => { asked = Date.now(); C.setState({ rp: null, wk: null, bt: { busy: true, done: 0 } }); post('/backtest', { day }); };
+C.runBack = (from, to) => { asked = Date.now(); C.setState({ rp: null, wk: null, bt: { busy: true, done: 0 } }); post('/backtest', { from, to }); };
 let asked = 0, shown = 0;
 async function result(t) {
-  if (t.busy) { asked = 0; shown = -1; C.state.wk = null; C.state.bt = { busy: true, done: t.done }; return; }
+  C.londonDay = t.date;
+  if (t.busy) { asked = 0; shown = -1; C.state.wk = null; C.state.bt = { busy: true, done: t.done, load: t.load }; return; }
   if (!t.n || t.n === shown) {
     if (asked && Date.now() - asked > 15000) { asked = 0; C.state.bt = { error: 'The bot did not start the backtest. Try again.' }; }
     return;

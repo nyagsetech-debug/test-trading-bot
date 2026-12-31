@@ -22,7 +22,7 @@ def make():
     return D
 def run(D,which='today',today=date(2026,12,30)):
     c=dict(be=True,beAt=2e4,trail='trail' in sys.argv,trailAt=1e4,trailGap=8e3,learn=False,news=True,newsPre=15,newsPost=15,on={k:True for k in A0},hours={"any":True},risk=1,limit=1e12,max=10,tf=tf); b=T.Backtest(D,B.MARKETS,c,OFF,B.LONDON,B.open_hours,B.SECONDS[tf],B.Bot.size,1e6)
-    return b.run(which,today)
+    return b.run_day(today,today)
 if __name__=='__main__':
     t0=time.time(); res=[];peek=0;runs=0;why={}
     while time.time()-t0<30:

@@ -1,16 +1,17 @@
 """Practice bot: reads charts from MetaTrader 5 and trades a DEMO account only."""
 import json, math, os, queue, re, sys, threading, time, webbrowser
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 
 import MetaTrader5 as mt5
-from backtest import Backtest, Loud, Week, perk_stop, trade_cash
+from backtest import Backtest, Days, Loud, perk_stop, trade_cash
 from news import News
 from pairs import describe, money_in, starts
 from strategy import MARKETS, key_levels, kind_of, word
 
+BACK = 27  # how many days back a backtest can go: 4 weeks with today
 HERE = os.path.dirname(os.path.abspath(__file__))
 # As an app, settings and the trade log sit next to Trading Bot.exe.
 DATA = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else HERE
@@ -55,6 +56,10 @@ def save_file(path, d):
     os.replace(path + ".new", path)
 
 
+def london_day():
+    return datetime.fromtimestamp(time.time(), LONDON).date()
+
+
 class Bot:
     def __init__(self):
         self.cfg = dict(on={"gold": True, "nas": True}, hours={k: k != "any" for k in HOURS}, limit=200, risk=1, max=3, tf="1m", added=[], forgot=0,
@@ -83,6 +88,7 @@ class Bot:
         self.trial, self.small, self.next_small = dict(n=0, busy=False, ok=False, text=""), [], 0  # the test trade
         self.quit, self.seen_at, self.bye_at = False, 0, 0
         self.test, self.test_result, self.test_days = dict(n=0, busy=False, error=""), None, []
+        self.loading = None  # candles being read for a backtest
 
     @property
     def tf(self):
@@ -319,7 +325,10 @@ class Bot:
 
     @staticmethod
     def read(sym, frame, count):
-        r = mt5.copy_rates_from_pos(sym, getattr(mt5, "TIMEFRAME_" + frame), 0, count)
+        return Bot.dicts(mt5.copy_rates_from_pos(sym, getattr(mt5, "TIMEFRAME_" + frame), 0, count))
+
+    @staticmethod
+    def dicts(r):
         return [] if r is None else [dict(t=int(x["time"]), o=float(x["open"]), h=float(x["high"]), l=float(x["low"]), c=float(x["close"]), s=int(x["spread"])) for x in r]
 
     def rebuild(self, missing=False):
@@ -812,51 +821,94 @@ class Bot:
         self.next_history = 0
 
     # ---- backtest ----
-    def backtest(self, which):
-        """Read the candles here, then work it out on the side so live trading carries on."""
-        if self.test["busy"] or which not in ("today", "before", "week"):
+    def backtest(self, first, last):
+        """Get the candles from MetaTrader 5 a chart at a time, so live trading carries on. load_test() does the reading."""
+        if self.test["busy"]:
             return
         self.test = dict(n=self.test["n"] + 1, busy=True, error="")
+        today = london_day()
+        try:
+            first, last = date.fromisoformat(first), date.fromisoformat(last)
+        except (TypeError, ValueError):
+            return self.stop_test("Pick the days to test first.")
+        if not today - timedelta(days=BACK) <= first <= last <= today:
+            return self.stop_test("Pick days from the past 4 weeks.")
         clock = self.cfg.get("broker") or ["", 0]
         offset = self.offset if self.offset is not None else clock[1] if clock[0] == self.login[1] else None
         if offset is None:
-            self.test.update(busy=False, error="The bot needs one live price first, to learn your broker's clock. Try again when the market is open.")
+            return self.stop_test("The bot needs one live price first, to learn your broker's clock. Try again when the market is open.")
+        begin = int(datetime(first.year, first.month, first.day, tzinfo=LONDON).timestamp()) + offset
+        self.loading = dict(first=first, last=last, today=today, offset=offset, begin=begin, tf=self.tf, todo=list(self.symbols.items()), all=len(self.symbols), data={}, have={}, grew=time.monotonic(), asked=set())
+        self.test["load"] = [0, len(self.symbols)]
+
+    def stop_test(self, error):
+        self.loading = None
+        self.test = dict(n=self.test["n"], busy=False, error=error)
+
+    def bars(self, sym, frame, count):
+        """Raw candles. Asking for more than MetaTrader 5's own chart limit gives nothing, so then ask for fewer."""
+        while count > 1000:
+            r = mt5.copy_rates_from_pos(sym, getattr(mt5, "TIMEFRAME_" + frame), 0, count)
+            if r is not None and len(r):
+                return r
+            count //= 2
+        return []
+
+    def load_test(self):
+        """One chart each turn. MetaTrader 5 downloads old candles in the background, so a chart that is still short is asked for again until nothing more comes."""
+        ld = self.loading
+        if not ld:
             return
-        # A week of 1 minute candles, weekends included for crypto, and enough before it to start from.
-        long = which == "week"
-        data, frame = {}, dict(zip(SECONDS, ("M1", "M5", "M15", "H1")))[self.tf]
-        for k, sym in self.symbols.items():
-            info, tick, m1 = mt5.symbol_info(sym), mt5.symbol_info_tick(sym), self.read(sym, "M1", 13000 if long else 4000)
+        if self.tf != ld["tf"]:
+            return self.stop_test("You changed the candle size, so the backtest stopped. Start it again.")
+        if ld["todo"]:
+            k, sym = ld["todo"].pop(0)
+            sec = SECONDS[self.tf]
+            span = time.time() + ld["offset"] - ld["begin"]
+            raw = self.bars(sym, "M1", int(span / 60) + 2500)
+            if len(raw) and raw[0]["time"] < ld["have"].get(k, 1e12):  # older candles came in
+                ld["have"][k], ld["grew"] = raw[0]["time"], time.monotonic()
+            late = not len(raw) or raw[0]["time"] > ld["begin"]
+            if late and (k not in ld["asked"] or time.monotonic() - ld["grew"] < 8):
+                ld["asked"].add(k)
+                ld["todo"].append((k, sym))
+                return
+            self.test["load"] = [ld["all"] - len(ld["todo"]), ld["all"]]
+            info, tick, m1 = mt5.symbol_info(sym), mt5.symbol_info_tick(sym), self.dicts(raw)
             price = m1[-1]["c"] if m1 else 0
-            made = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, sym, 1.0, price, price * 1.001) if price else None
-            if not made or made <= 0:
-                continue
-            data[k] = dict(sym=sym, dec=info.digits, value=made / (price * 0.001), point=info.point, step=info.volume_step, min=info.volume_min, max=info.volume_max,
-                           level=info.trade_stops_level, money=money_in(k, next((x.get("fam") for x in self.infos if x["key"] == k), None), info), spread=tick.ask - tick.bid if tick else 0, m1=m1, tf=m1 if frame == "M1" else self.read(sym, frame, 3000 if long else 2000),
-                           m15=self.read(sym, "M15", 1500 if long else 1000), d1=self.read(sym, "D1", 50), w1=self.read(sym, "W1", 8), mn=self.read(sym, "MN1", 27))
-        today = datetime.fromtimestamp(time.time(), LONDON).date()
+            made = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, sym, 1.0, price, price * 1.001) if price and info else None
+            if made and made > 0:
+                frame = dict(zip(SECONDS, ("M1", "M5", "M15", "H1")))[self.tf]
+                ld["data"][k] = dict(sym=sym, dec=info.digits, value=made / (price * 0.001), point=info.point, step=info.volume_step, min=info.volume_min, max=info.volume_max,
+                                     level=info.trade_stops_level, money=money_in(k, next((x.get("fam") for x in self.infos if x["key"] == k), None), info), spread=tick.ask - tick.bid if tick else 0, m1=m1,
+                                     tf=m1 if frame == "M1" else self.dicts(self.bars(sym, frame, int(span / sec) + 1000)), m15=self.dicts(self.bars(sym, "M15", int(span / 900) + 1000)),
+                                     d1=self.read(sym, "D1", 80), w1=self.read(sym, "W1", 12), mn=self.read(sym, "MN1", 27))
+            return
+        self.loading = None
+        data, offset, first, last, today = (ld[x] for x in ("data", "offset", "first", "last", "today"))
         infos, cfg, sec, news, start = list(self.infos), json.loads(json.dumps(self.cfg)), SECONDS[self.tf], self.calendar if self.calendar.ok() else None, mt5.account_info().balance
-        make = lambda balance, carried=(): Backtest(data, infos, cfg, offset, LONDON, open_hours, sec, self.size, balance, self.losing, news, carried)
-        job = Week(make, start) if long else make(start)
+        at = f"{datetime.fromtimestamp(time.time(), LONDON):%H:%M}"
+        job = Days(lambda balance, carried=(): Backtest(data, infos, cfg, offset, LONDON, open_hours, sec, self.size, balance, self.losing, news, carried), start)
+        self.test.pop("load", None)
         self.test["job"] = job
 
         def work():
             error, out = "", None
             try:
-                out = json.dumps(job.run(which, today)).encode()
+                out = json.dumps(dict(job.run(first, last, today), at=at)).encode()
             except ValueError as e:
                 error = str(e)
             except Exception as e:
                 write_log(f"Backtest problem: {e!r}")
                 error = f"The backtest stopped because of a problem: {e}"
-            self.test_result, self.test_days = out, job.days if long and out else []
+            self.test_result, self.test_days = out, job.days if out and first != last else []
             self.test = dict(n=self.test["n"], busy=False, error=error)
 
         threading.Thread(target=work, daemon=True).start()
 
     def test_view(self):
         t = self.test
-        return dict(n=t["n"], busy=t["busy"], error=t["error"], done=t["job"].done if "job" in t else 0)
+        return dict(n=t["n"], busy=t["busy"], error=t["error"], done=t["job"].done if "job" in t else 0, load=t.get("load"), date=london_day().isoformat())
 
     # ---- main loop ----
     def save(self):
@@ -869,7 +921,7 @@ class Bot:
                 self.close({x for x in d.get("ids", []) if isinstance(x, int)} if isinstance(d.get("ids"), list) else set())
                 continue
             if kind == "backtest":
-                self.backtest(d.get("day"))
+                self.backtest(d.get("from"), d.get("to"))
                 continue
             if kind == "try":
                 self.try_trade(info, block)
@@ -904,6 +956,7 @@ class Bot:
         self.sign_in()
         info, block = self.connect()
         self.run_jobs(info, block)
+        self.load_test()
         self.calendar.refresh()
         self.protect()
         self.read_positions()
@@ -946,6 +999,8 @@ class Bot:
                 self.turn()
             except RuntimeError as e:
                 self.running = False
+                if self.loading:
+                    self.stop_test("MetaTrader 5 disconnected, so the backtest stopped. Start it again.")
                 self.jobs = queue.Queue()  # clicks made while disconnected are dropped
                 self.state = dict(ready=False, why=str(e), sign=self.sign)
                 self.login = None
@@ -955,6 +1010,8 @@ class Bot:
             except Exception as e:  # keep going, but never trade blind
                 self.running = False
                 self.login = None
+                if self.loading:
+                    self.stop_test(f"The backtest stopped because of a problem: {e}")
                 write_log(f"Problem, bot stopped: {e!r}")
                 self.state = dict(ready=False, why=f"Something went wrong, so the bot stopped: {e}", sign=self.sign)
                 time.sleep(3)
@@ -987,9 +1044,9 @@ def server(bot):
                 return self.send(200, json.dumps(bot.state).encode())
             if self.path == "/backtest":
                 return self.send(200, bot.test_result or b"null")
-            if self.path.startswith("/backtest/"):  # one day of the tested week
+            if self.path.startswith("/backtest/"):  # one of the tested days
                 n, days = self.path[10:], bot.test_days
-                return self.send(200, days[int(n)]) if n in ("0", "1", "2", "3", "4") and int(n) < len(days) else self.send(404)
+                return self.send(200, days[int(n)]) if n in map(str, range(len(days))) else self.send(404)
             if self.path == "/history":
                 return self.send(200, bot.hist_json)
             if self.path == "/symbols":

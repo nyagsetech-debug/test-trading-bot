@@ -599,21 +599,33 @@ class Component extends DCLogic {
       rdLast: s.last ? 'Last missed trade: ' + s.last + '.' : '', canTry: true, tryIt: () => { if (!(s.trial && s.trial.busy)) this.tryTrade(); }, tryLabel: s.trial && s.trial.busy ? 'Testing' : 'Send a test trade', tryText: s.trial && s.trial.text || '', tryColor: s.trial && s.trial.ok ? up : bad,
       rdSeen: s.seen ? 'Today while trading: ' + c('sweeps', 'sweep', 'sweeps') + ', ' + c('held', 'setup held', 'setups held') + ', ' + c('entered', 'trade', 'trades') + '.' + (why ? ' Most setups were passed because ' + why[0] + ' (' + why[1] + (why[1] === 1 ? ' time).' : ' times).') : '') : '' };
   }
-  // ---- backtest: one past day through the same rules ----
-  runWeek() {
-    const dates = [], d = new Date(); for (; dates.length < 5; d.setDate(d.getDate() - 1)) if (d.getDay() % 6) dates.unshift(new Date(d));
-    const data = [], next = () => this.runBack(dates[data.length].toDateString() === new Date().toDateString() ? 'today' : 'before', { date: dates[data.length], n: data.length, got: (q) => {
-      data.push(q); if (data.length < 5) return next();
-      this.setState({ rp: null, bt: null, wk: { week: true, data, tf: q.tf, risk: q.risk, short: false, trades: data.flatMap((x, i) => x.trades.map((t) => ({ mk: t.mk, name: t.name, p: t.p, t: i * 1440 + t.t1 }))).sort((a, b) => a.t - b.t),
-        days: data.map((x) => { const shut = x.trades.filter((t) => !t.open); return { day: x.day, today: x.today, until: x.until, p: x.trades.reduce((a, t) => a + t.p, 0), n: x.trades.length, shut: shut.length, won: shut.filter((t) => t.p > 0).length, held: x.seen.held, sweeps: x.seen.sweeps, news: true, left: [] }; }) } });
-    } });
+  // ---- backtest: past days through the same rules ----
+  // Days are 'YYYY-MM-DD'. The last 4 weeks of trading days, oldest first.
+  testDays() {
+    const today = this.londonDay || new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' }), out = [];
+    for (let i = 27; i >= 0; i--) { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i); if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10)); }
+    return { today, all: out };
+  }
+  dayName(d, short) { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: short ? 'short' : 'long', day: 'numeric', month: short ? 'short' : 'long', timeZone: 'UTC' }).replace(',', ''); }
+  picked(s) {
+    const { today, all } = this.testDays(), ok = all.includes(s.btFrom) && all.includes(s.btTo), a = ok ? s.btFrom : all[Math.max(0, all.length - 5)], b = ok ? s.btTo : all[all.length - 1];
+    return { today, all, a, b, n: all.filter((d) => d >= a && d <= b).length };
+  }
+  runBack(a, b) {
+    const { all, today } = this.testDays(), dates = all.filter((d) => d >= a && d <= b), data = [];
+    this.setState({ rp: null, wk: null, bt: { busy: true, done: 0 } });
+    const next = () => this.runDay(dates[data.length], dates[data.length] === today, data.length, dates.length, (q) => {
+      data.push(q); if (data.length < dates.length) return next();
+      if (dates.length === 1) { this.setState({ rp: null, bt: q }); return this.watch(); }
+      this.setState({ rp: null, bt: null, wk: { week: true, data, tf: q.tf, risk: q.risk, short: '', trades: data.flatMap((x, i) => x.trades.map((t) => ({ mk: t.mk, name: t.name, p: t.p, t: i * 1440 + t.t1 }))).sort((x, y) => x.t - y.t),
+        days: data.map((x, i) => { const shut = x.trades.filter((t) => !t.open); return { day: x.day, date: dates[i], today: x.today, until: x.until, p: x.trades.reduce((m, t) => m + t.p, 0), n: x.trades.length, shut: shut.length, won: shut.filter((t) => t.p > 0).length, held: x.seen.held, sweeps: x.seen.sweeps, news: true, left: [] }; }) } });
+    });
     next();
   }
   openDay(i) { this.setState((s) => ({ bt: { ...s.wk.data[i], wkDay: i } })); this.watch(); }
-  runBack(day, part) {
+  runDay(date, isToday, nth, of, got) {
     clearTimeout(this.job);
-    if (!part) this.setState({ wk: null }); if (day === 'week') { this.setState({ rp: null, bt: { busy: true, done: 0 } }); return this.runWeek(); }
-    const s = this.state, b = Object.create(this), made = [], bars = {}, days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], seen = { sweeps: 0, held: 0, entered: 0 }, why = {}, events = [], setups = [], stops = {}, hold = {};
+    const s = this.state, b = Object.create(this), made = [], bars = {}, seen = { sweeps: 0, held: 0, entered: 0 }, why = {}, events = [], setups = [], stops = {}, hold = {};
     b.state = { ...s, running: true, ask: 'once' }; // a past day never waits for your OK
     b.setState = (u) => Object.assign(b.state, u);
     b.fresh(s.tf, 1 + Math.floor(Math.random() * 99999)); b.setState({ open: [], closed: [], bank: 0 });
@@ -623,7 +635,7 @@ class Component extends DCLogic {
       if (/swept, now/.test(t)) seen.sweeps++; else if (/^Holding a/.test(t)) seen.held++; else if (/entered a/.test(t)) seen.entered++;
       const x = /^(?:Skipped|Cancelled) .*?: (.*)/.exec(t); if (x) why[x[1]] = (why[x[1]] || 0) + 1;
     };
-    const mins = b.sims.gold.mins, n = Math.floor((day === 'today' ? 1160 : 1440) / mins), at0 = b.sims.gold.i + 1; let k = 0;
+    const mins = b.sims.gold.mins, n = Math.floor((isToday ? 1160 : 1440) / mins), at0 = b.sims.gold.i + 1; let k = 0;
     const work = () => {
       const t = Date.now();
       while (k < n && Date.now() - t < 30) {
@@ -644,24 +656,20 @@ class Component extends DCLogic {
         for (const x of MARKETS) { const c = b.sims[x.key].c, d = c[c.length - 1]; if (s.on[x.key]) (bars[x.key] = bars[x.key] || []).push([k * mins, d.o, d.h, d.l, d.c]); }
         k++;
       }
-      if (k < n) { this.setState({ bt: { busy: true, done: Math.round((k / n + (part ? part.n : 0)) * (part ? 20 : 100)) } }); this.job = setTimeout(work, 10); return; }
+      if (k < n) { this.setState({ bt: { busy: true, done: Math.round((k / n + nth) / of * 100) } }); this.job = setTimeout(work, 10); return; }
       const end = (k - 1) * mins, trades = [...made, ...b.state.open.map((x) => ({ ...x, t1: end, open: true, why: 'still open' }))].map((x) => {
         const m = b.sims[x.mk];
         return { stops: stops[x.id] || [], mk: x.mk, name: m.name, dir: x.dir, lots: x.size, t0: (x.at - at0) * mins, t1: x.t1, entry: x.entryN, stop: x.stop0, target: x.targetN, exit: x.open ? m.price : x.why === 'target hit' ? x.targetN : x.stopN, p: x.p, why: x.why, open: x.open };
       }).sort((x, y) => x.t0 - y.t0);
       const charts = {}; for (const x of MARKETS) if (bars[x.key]) charts[x.key] = { dec: x.dec, val: x.val, sym: x.sym, c: bars[x.key] };
-      const d = part ? part.date : new Date(Date.now() - (day === 'today' ? 0 : 864e5));
       for (const u of setups) delete u.ref;
       const fx = (mk, n) => n.toLocaleString('en-US', { minimumFractionDigits: charts[mk].dec, maximumFractionDigits: charts[mk].dec });
       for (const x of trades) { events.push({ t: x.t0, mk: x.mk, text: (x.dir > 0 ? 'Buy ' : 'Sell ') + x.lots.toFixed(2) + ' lots at ' + fx(x.mk, x.entry), color: '#ffd21f', enter: true, big: true }); if (!x.open) events.push({ t: x.t1, mk: x.mk, text: x.why[0].toUpperCase() + x.why.slice(1) + ', ' + this.money(x.p, true), color: x.p > 0 ? '#3ddc6b' : x.p < 0 ? '#ff5a50' : '#fff', big: true }); }
       events.sort((x, y) => x.t - y.t || !!x.big - !!y.big);
       const hours = HOURS.filter((h) => s.hours[h.key]).map((h) => [h.a - (h.prep || 0), h.b]);
-      const got = { events, setups, hours, mins, busy: false, day: days[d.getDay()] + ' ' + d.getDate() + ' ' + d.toLocaleString('en-GB', { month: 'long' }), today: day === 'today', until: end, tf: s.tf, risk: s.risk, start: startOf(s), trades, charts, seen, why: Object.entries(why).sort((x, y) => y[1] - x[1]).slice(0, 4) };
-      if (part) return part.got(got);
-      this.setState({ rp: null, bt: got });
-      this.watch();
+      got({ events, setups, hours, mins, busy: false, day: this.dayName(date), today: isToday, until: end, tf: s.tf, risk: s.risk, start: startOf(s), trades, charts, seen, why: Object.entries(why).sort((x, y) => y[1] - x[1]).slice(0, 4) });
     };
-    if (!part) this.setState({ rp: null, bt: { busy: true, done: 0 } }); this.job = setTimeout(work, 30);
+    this.job = setTimeout(work, nth ? 0 : 30);
   }
   // ---- replay: the tested day again, candle by candle. Nothing later than the replay's clock is ever shown. ----
   // rp.q counts quarter candles, so each candle opens, stretches and closes like a live one.
@@ -708,25 +716,38 @@ class Component extends DCLogic {
       rpNext: !!next, rpJump: () => { if (next) { this.band = null; set({ q: Math.max(0, Math.floor(next.t0 / q.mins) - 8) * 4, mk: next.mk, auto: true, play: true, hold: 0 }); } }, rpSkip: () => this.setState({ rp: null }),
       rpMax: q.until / q.mins, rpAt: Math.floor(r.q / 4), rpSeek: (e) => { this.band = null; set({ q: Number(e.target.value) * 4 + 3, hold: 0 }); } };
   }
-  // The whole week at a glance. Each day opens into its own replay and result.
+  // Pick any days from the past 4 weeks: a quick button, or tap a first and a last day.
+  pickView(s, ready) {
+    const { all, today, a, b, n } = this.picked(s), last = all.length - 1, prev = all[last] === today ? last - 1 : last, y = '#ffd21f', set = (from, to, half) => this.setState({ btFrom: from, btTo: to, btHalf: !!half });
+    const quick = [...(all[last] === today ? [['Today', last, last]] : []), ['Day before', prev, prev], ...[1, 2, 3, 4].map((w) => [w + (w === 1 ? ' week' : ' weeks'), Math.max(0, last + 1 - w * 5), last])];
+    const weeks = []; for (const d of all) { const x = new Date(d + 'T12:00:00Z'), w = x.getUTCDay(); if (w === 1 || !weeks.length) weeks.push([]); while (weeks[weeks.length - 1].length < w - 1) weeks[weeks.length - 1].push(null); weeks[weeks.length - 1].push(d); }
+    const cell = (d) => { if (!d) return { text: '', label: '', hide: 'hidden', on: false, go: () => {}, bg: 'transparent', fg: '#fff', edge: 'transparent' }; const end = d === a || d === b, mid = d > a && d < b; return { text: this.dayName(d, true).split(' ').slice(1).join(' '), label: this.dayName(d), hide: 'visible', on: end || mid, bg: end ? y : mid ? '#4a4012' : '#1c1c1c', fg: end ? '#0d0d0d' : '#fff', edge: d === today && !end ? y : 'transparent', go: () => s.btHalf ? set(d < a ? d : a, d < a ? a : d) : set(d, d, true) }; };
+    const show = ready && !s.rp && (!!s.btOpen || (!s.wk && (!s.bt || !!s.bt.error)));
+    return { btPickOn: show, btOther: ready && !show, btReopen: () => this.setState({ btOpen: true, rp: null }), btHint: s.btHalf ? 'Now tap the last day, or start to test only this day.' : 'Tap a first day, then a last day. You can go back 4 weeks.',
+      btWeekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((name) => ({ name })), btQuick: quick.map(([name, i, j]) => { const on = all[i] === a && all[j] === b; return { name, on, bg: on ? y : '#262626', fg: on ? '#0d0d0d' : '#fff', go: () => set(all[i], all[j]) }; }),
+      btCells: weeks.flatMap((w) => [...w, ...Array(5 - w.length).fill(null)]).map(cell), btSpan: n > 1 ? this.dayName(a) + ' to ' + this.dayName(b) : this.dayName(a), btCount: n + (n === 1 ? ' trading day' : ' trading days'), btRun: () => { this.setState({ btPick: null, btMk: null, btOpen: false, btHalf: false }); this.runBack(a, b); } };
+  }
+  // The whole test at a glance. Each day opens into its own replay and result.
   weekView(s) {
-    const w = s.wk, q = s.bt, tint = (n) => n > 0 ? '#3ddc6b' : n < 0 ? '#ff5a50' : '#fff', v = { wkShow: !!w && !q, wkIn: !!w && !!q && q.wkDay != null, wkBack: () => this.setState({ bt: null, rp: null, btPick: null, btMk: null }), wkDays: [], wkFacts: [], wkBy: [] };
+    const w = s.wk, q = s.bt, tint = (n) => n > 0 ? '#3ddc6b' : n < 0 ? '#ff5a50' : '#fff', v = { wkShow: !!w && !q, wkIn: !!w && !!q && q.wkDay != null, wkGroups: [], wkBack: () => this.setState({ bt: null, rp: null, btPick: null, btMk: null }), wkDays: [], wkFacts: [], wkBy: [] };
     if (!v.wkShow) return v;
-    const add = (k) => w.days.reduce((a, d) => a + d[k], 0), total = add('p'), n = add('n'), shut = add('shut'), by = new Map(), blind = !s.news && w.days.filter((d) => !d.news).map((d) => d.day.split(' ')[0]);
+    const add = (k) => w.days.reduce((a, d) => a + d[k], 0), total = add('p'), n = add('n'), shut = add('shut'), by = new Map(), blind = !s.news && w.days.some((d) => !d.news), monday = (d) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 6) % 7); return x.toISOString().slice(0, 10); };
     let bal = 0, high = 0, drop = 0; for (const t of w.trades) { bal += t.p; high = Math.max(high, bal); drop = Math.max(drop, high - bal); const x = by.get(t.mk) || { name: t.name, p: 0, n: 0 }; x.p += t.p; x.n++; by.set(t.mk, x); }
     const trades = (x) => x + (x === 1 ? ' trade' : ' trades'), big = Math.max(1, ...w.days.map((d) => Math.abs(d.p)));
+    const days = w.days.map((d, i) => ({ week: monday(d.date), raw: d.p, name: d.day + (d.today ? ', so far' : ''), line: (d.n ? trades(d.n) + ', ' + d.won + ' won' : 'No trades') + (d.left.length ? '. Not enough candles for ' + d.left.join(', ') : ''), p: d.n ? this.money(d.p, true) : this.money(0), color: tint(d.p), w: Math.max(d.p ? 3 : 0, Math.abs(d.p) / big * 100) + '%', label: 'Watch ' + d.day, go: () => { this.setState({ btPick: null, btMk: null }); this.openDay(i); } }));
     return { ...v, wkSpan: w.days[0].day + ' to ' + w.days[w.days.length - 1].day, wkColor: tint(total), wkTitle: !n ? 'No trades in these ' + w.days.length + ' days' : total > 0 ? 'The bot would have made ' + this.money(total) : total < 0 ? 'The bot would have lost ' + this.money(-total) : 'The bot would have broken even',
-      wkNote: 'It held ' + add('held') + ' setups and entered ' + trades(n) + ' over ' + w.days.length + (w.days.length === 1 ? ' trading day.' : ' trading days.') + (w.short ? ' MetaTrader 5 did not have enough candles for all 5 days yet. Test again in a minute to see if more have loaded.' : ''),
+      wkNote: 'It held ' + add('held') + ' setups and entered ' + trades(n) + ' over ' + w.days.length + (w.days.length === 1 ? ' trading day.' : ' trading days.') + (w.short ? ' MetaTrader 5 only had enough candles from ' + w.short + '. Test again in a minute to see if more have loaded.' : ''),
       wkFacts: [{ k: 'Profit or loss', v: this.money(total, true), c: tint(total) }, { k: 'Trades won', v: shut ? add('won') + ' of ' + shut : 'None', c: '#fff' }, { k: 'Days in profit', v: w.days.filter((d) => d.p > 0).length + ' of ' + w.days.length, c: '#fff' }, { k: 'Biggest drop', v: this.money(drop), c: '#fff' }],
-      wkDays: w.days.map((d, i) => ({ name: d.day + (d.today ? ', so far' : ''), line: (d.n ? trades(d.n) + ', ' + d.won + ' won' : 'No trades') + (d.left.length ? '. Not enough candles for ' + d.left.join(', ') : ''), p: d.n ? this.money(d.p, true) : this.money(0), color: tint(d.p), w: Math.max(d.p ? 3 : 0, Math.abs(d.p) / big * 100) + '%', label: 'Watch ' + d.day, go: () => { this.setState({ btPick: null, btMk: null }); this.openDay(i); } })),
+      wkDays: days, wkGroups: [...new Set(days.map((d) => d.week))].map((k) => { const l = days.filter((d) => d.week === k), p = l.reduce((a, d) => a + d.raw, 0); return { name: 'Week of ' + this.dayName(k).split(' ').slice(1).join(' '), p: this.money(p, true), color: tint(p), days: l }; }),
       wkBy: [...by.values()].sort((a, b) => b.p - a.p).map((x) => ({ name: x.name, n: trades(x.n), p: this.money(x.p, true), color: tint(x.p) })), wkAny: by.size > 0,
-      wkFair: (s.account ? 'Uses the 1 minute prices from MetaTrader 5, with the spread included. Commission and slow order fills are not included, so real trading usually does a bit worse. ' : 'This preview uses made-up prices. ') + (blind && blind.length ? 'News times for ' + blind.join(', ') + ' could not be checked, so it traded through news. ' : '') + 'Each day starts fresh with its own daily loss limit. One week is still too short to show whether a strategy works.' };
+      wkFair: (s.account ? 'Uses the 1 minute prices from MetaTrader 5, with the spread included. Commission and slow order fills are not included, so real trading usually does a bit worse. ' : 'This preview uses made-up prices. ') + (blind ? 'News times are only known for this week, so on earlier days it traded through news. ' : '') + 'Each day starts fresh with its own daily loss limit. Even 4 weeks is a short test, so a good result does not prove the strategy works.' };
   }
   backView(s) {
     const q = s.bt, up = '#3ddc6b', down = '#ff3b30', downText = '#ff5a50', yellow = '#ffd21f', tint = (n) => n > 0 ? up : n < 0 ? downText : '#fff';
     const any = MARKETS.some((k) => s.on[k.key]) && HOURS.some((h) => s.hours[h.key]), busy = !!(q && q.busy);
-    const v = { rpOff: !s.rp, isBack: s.tab === 'back', btReady: any && !busy, btNeed: !any, btBusy: busy, btDone: (busy ? q.done : 0) + '%', btError: q && !q.busy && q.error || '', btShow: false, btAny: false, btNone: false, btWhyAny: false, btTrades: [], btCandles: [], btMarks: [], btLines: [], btKeys: [], btWhy: [], btTimes: [],
-      btToday: () => { this.setState({ btPick: null, btMk: null }); this.runBack('today'); }, btBefore: () => { this.setState({ btPick: null, btMk: null }); this.runBack('before'); }, btWeek: () => { this.setState({ btPick: null, btMk: null }); this.runBack('week'); },
+    const src = (n, at) => s.account ? 'Real prices from MetaTrader 5: ' + Number(n || 0).toLocaleString('en-US') + ' one minute candles, read at ' + at + '.' : 'Made-up prices. The app reads the real ones from MetaTrader 5.';
+    const v = { rpOff: !s.rp, isBack: s.tab === 'back', btSay: busy && q.load ? 'Getting candles from MetaTrader 5, ' + q.load[0] + ' of ' + q.load[1] + ' charts' : 'Testing, ' + (busy ? q.done : 0) + '% done', btSrc: s.wk && !q ? src(s.wk.candles, s.wk.at) : q && q.charts ? src(q.candles, q.at || s.wk && s.wk.at) : '',
+      ...this.pickView(s, any && !busy), btNeed: !any, btBusy: busy, btDone: (busy ? q.load ? Math.round(q.load[0] / Math.max(1, q.load[1]) * 100) : q.done : 0) + '%', btError: q && !q.busy && q.error || '', btShow: false, btAny: false, btNone: false, btWhyAny: false, btTrades: [], btCandles: [], btMarks: [], btLines: [], btKeys: [], btWhy: [], btTimes: [],
       ...this.weekView(s),
       btUses: 'Uses your settings: ' + s.tf + ' candles, ' + (MARKETS.filter((k) => s.on[k.key]).map((k) => k.name).join(', ') || 'no charts') + ', ' + (HOURS.filter((h) => s.hours[h.key]).map((h) => h.key === 'any' ? 'any time' : h.name).join(', ') || 'no trading hours') + ', ' + s.risk + '% risk per trade.' };
     Object.assign(v, this.replayView(s));
