@@ -1,0 +1,29 @@
+const {chromium}=require('playwright'),fs=require('fs');
+let h=fs.readFileSync(__dirname+'/../dashboard-source/Main.dc.html','utf8');
+const css=/<style>([\s\S]*?)<\/style>/.exec(h)[1],tpl=/<\/helmet>([\s\S]*)<\/x-dc>/.exec(h)[1],js=/data-dc-script[^>]*>([\s\S]*?)<\/script>/.exec(h)[1];
+const page0=`<!doctype html><meta name=viewport content="width=device-width"><style>${css}</style><div id=app></div><script>
+class DCLogic{constructor(p){this.props=p}setState(u){Object.assign(this.state,typeof u=='function'?u(this.state):u);window.draw&&draw()}}
+${js}
+const T=new DOMParser().parseFromString(${JSON.stringify(tpl)}.replace(/<\\/script/g,''),'text/html').body;
+const get=(p,s)=>p==='true'?true:p==='false'?false:p.split('.').reduce((o,k)=>o==null?o:o[k],s);
+function rn(n,s,out){if(n.nodeType===3){out.append(n.data.replace(/{{\\s*(.*?)\\s*}}/g,(_,p)=>get(p,s)));return}if(n.nodeType!==1)return;const t=n.localName;
+if(t==='sc-for'){for(const x of get(n.getAttribute('list').slice(2,-2).trim(),s)||[])for(const c of n.childNodes)rn(c,{...s,[n.getAttribute('as')]:x},out);return}
+if(t==='sc-if'){if(get(n.getAttribute('value').slice(2,-2).trim(),s))for(const c of n.childNodes)rn(c,s,out);return}
+const e=document.createElementNS(n.namespaceURI,t);for(const a of n.attributes){const m=/^{{\\s*(.*?)\\s*}}$/.exec(a.value);if(/^on/.test(a.name)&&m){e[a.name==='onchange'?'oninput':a.name]=get(m[1],s);continue}e.setAttribute(a.name,a.value.replace(/{{\\s*(.*?)\\s*}}/g,(_,p)=>get(p,s)))}
+for(const c of n.childNodes)rn(c,s,e);out.append(e)}
+const C=new Component({});window.draw=()=>{const f=document.createElement('div');const v=C.renderVals();for(const c of T.childNodes)rn(c,v,f);const w=document.activeElement&&document.activeElement.localName==='input'&&document.activeElement.getAttribute('aria-label');app.replaceChildren(f);if(w){const n=[...app.querySelectorAll('input')].find(i=>i.getAttribute('aria-label')===w);n&&(n.focus(),n.setSelectionRange(99,99))}};draw();window.C=C;for(let q=0;q<4;q++)C.size();
+<\/script>`;
+(async()=>{const b=await chromium.launch();await Promise.all([['d',1280,800],['p',390,844]].map(async([k,w,hh])=>{const p=await b.newPage({viewport:{width:w,height:hh}});p.setDefaultTimeout(6000);p.on('pageerror',e=>console.log('ERR',e.message));await p.setContent(page0);
+const ov=()=>p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);const hit=(t)=>p.evaluate((t)=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t).click(),t);
+
+await p.evaluate(()=>{let q=11;Math.random=()=>(q=(q*16807)%2147483647)/2147483647;C.setState({playing:false,limit:1000})});await hit('Backtest');await hit('Test the day before');await p.waitForFunction(()=>C.state.bt&&!C.state.bt.busy,{timeout:20000});
+const r=await p.evaluate(()=>{const d=window.draw;window.draw=null;const q=C.state.bt,bad=[],T=q.trades;let beats=0,seenBuy=new Set(),stages=new Set(),titles=new Set(),shots=[],last=null;const view=()=>{const v=C.replayView(C.state),r=C.state.rp,t=Math.floor(r.q/4)*q.mins,done=r.q%4===3?t:t-q.mins;
+const nums=v.rpLog.map(l=>l.time);if(q.events.some(e=>e.t>done&&v.rpLog.length>q.events.filter(e=>e.t<=done).length))bad.push('future log');
+const exp=T.filter(x=>!x.open&&x.t1<=done).reduce((a,x)=>a+x.p,0);if(!T.some(x=>x.t0<=done&&(x.open||x.t1>done))&&v.rpFacts[0].v!==C.money(exp,true))bad.push('sum '+v.rpFacts[0].v+' '+exp);
+const c=q.charts[r.mk]?q.charts[r.mk].c:[];if(v.rpMarks.length>T.filter(x=>x.mk===r.mk&&x.t0<=done).length*2)bad.push('future mark');if(JSON.stringify(v).includes('NaN')||JSON.stringify(v).includes('Infinity'))bad.push('NaN');v.rpMarks.forEach(m=>seenBuy.add(m.text));v.rpSteps.forEach((s,i)=>s.now==='step'&&stages.add(i));titles.add(v.rpTitle.replace(/[\d.,$+−]+/g,'#'));if(v.rpTags.some((g,i)=>i&&g.y<v.rpTags[i-1].y+34.9))bad.push('tags overlap')};
+while(C.state.rp&&beats<20000){view();C.replay();beats++}window.draw=d;draw();return{trades:T.length,setups:q.setups.length,events:q.events.length,secondsNormal:Math.round(beats*.08),bad:[...new Set(bad)].slice(0,5),marks:[...seenBuy].slice(0,12),stages:[...stages],titles:[...titles].slice(0,12)}});console.log(k,JSON.stringify(r));
+await hit('Watch the day again');await hit('Next trade');const adv=(n)=>p.evaluate((n)=>{const d=window.draw;window.draw=null;for(let i=0;i<n;i++)C.replay();window.draw=d;draw()},n);
+await adv(5);await p.screenshot({path:k+'R1.png',fullPage:k=='p'});await p.evaluate(()=>{const d=window.draw;window.draw=null;let n=0;while(!C.state.rp.hold&&n++<500)C.replay();window.draw=d;draw()});await p.screenshot({path:k+'R2.png',fullPage:k=='p'});await adv(40);await p.screenshot({path:k+'R3.png',fullPage:k=='p'});console.log(k,'overflow',await ov(),'scroll',await p.evaluate(()=>{const e=document.querySelector('.pane');return e.scrollHeight-e.clientHeight}));
+await hit('Pause');const q0=await p.evaluate(()=>C.state.rp.q);await adv(5);console.log(k,'paused stays',q0===await p.evaluate(()=>C.state.rp.q));await hit('Fast');await hit('Gold');console.log(k,'manual',await p.evaluate(()=>JSON.stringify([C.state.rp.speed,C.state.rp.mk,C.state.rp.auto])));
+await p.evaluate(()=>{const e=document.querySelector('input[type=range]');e.value=900;(e.oninput||e.onchange).call(e,{target:e})});console.log(k,'slider',await p.evaluate(()=>C.replayView(C.state).rpClock));
+await hit('Skip to result');await p.screenshot({path:k+'R4.png',fullPage:k=='p'});await p.evaluate(()=>{const b=[...document.querySelectorAll('main button')].find(b=>/ to /.test(b.textContent));b&&b.click()});await hit('Watch this trade');console.log(k,'watch trade',await p.evaluate(()=>C.replayView(C.state).rpClock+' '+C.state.rp.mk));}));await b.close()})()

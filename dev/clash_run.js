@@ -1,0 +1,19 @@
+const {chromium}=require('playwright'),fs=require('fs');
+let h=fs.readFileSync(__dirname+'/../dashboard-source/Main.dc.html','utf8');
+const css=/<style>([\s\S]*?)<\/style>/.exec(h)[1],tpl=/<\/helmet>([\s\S]*)<\/x-dc>/.exec(h)[1],js=/data-dc-script[^>]*>([\s\S]*?)<\/script>/.exec(h)[1];
+const page0=`<!doctype html><meta name=viewport content="width=device-width"><style>${css}</style><div id=app></div><script>
+class DCLogic{constructor(p){this.props=p}setState(u){Object.assign(this.state,typeof u=='function'?u(this.state):u);window.draw&&draw()}}
+${js}
+const T=new DOMParser().parseFromString(${JSON.stringify(tpl)}.replace(/<\\/script/g,''),'text/html').body;
+const get=(p,s)=>p==='true'?true:p==='false'?false:p.split('.').reduce((o,k)=>o==null?o:o[k],s);
+function rn(n,s,out){if(n.nodeType===3){out.append(n.data.replace(/{{\\s*(.*?)\\s*}}/g,(_,p)=>get(p,s)));return}if(n.nodeType!==1)return;const t=n.localName;
+if(t==='sc-for'){for(const x of get(n.getAttribute('list').slice(2,-2).trim(),s)||[])for(const c of n.childNodes)rn(c,{...s,[n.getAttribute('as')]:x},out);return}
+if(t==='sc-if'){if(get(n.getAttribute('value').slice(2,-2).trim(),s))for(const c of n.childNodes)rn(c,s,out);return}
+const e=document.createElementNS(n.namespaceURI,t);for(const a of n.attributes){const m=/^{{\\s*(.*?)\\s*}}$/.exec(a.value);if(/^on/.test(a.name)&&m){e[a.name]=get(m[1],s);continue}e.setAttribute(a.name,a.value.replace(/{{\\s*(.*?)\\s*}}/g,(_,p)=>get(p,s)))}
+for(const c of n.childNodes)rn(c,s,e);out.append(e)}
+const C=new Component({});window.draw=()=>{const f=document.createElement('div');const v=C.renderVals();for(const c of T.childNodes)rn(c,v,f);app.replaceChildren(f)};draw();window.C=C;for(let q=0;q<4;q++)C.size();
+<\/script>`;
+(async()=>{const b=await chromium.launch();await Promise.all([['d',1280,800],['p',390,844]].map(async([k,w,hh])=>{const p=await b.newPage({viewport:{width:w,height:hh}});p.setDefaultTimeout(6000);p.on('pageerror',e=>console.log('ERR',e.message));await p.setContent(page0);
+const ov=()=>p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);const hit=(t)=>p.evaluate((t)=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t).click(),t);
+await hit('Settings');await p.locator('button',{hasText:'Send a test trade'}).click();await p.waitForTimeout(1300);if(await p.locator('button',{hasText:'Trade at any time'}).count())await p.locator('button',{hasText:'Trade at any time'}).first().click();
+const r=await p.evaluate(()=>{const dr=window.draw;window.draw=null;C.setState({running:true,limit:1000,max:2,risk:.25,on:{gold:true,sil:true,nas:true,spx:true,dow:true,eur:true,gbp:true}});const kinds={};let l0;for(let n=0;n<50000;n++){C.tick();const c=C.state.clashes&&C.state.clashes[0];if(c&&c!==l0){l0=c;const q=c.text.replace(/\\d+/g,'#').slice(0,26);kinds[q]=(kinds[q]||0)+1}}window.draw=dr;draw();return{kinds,shown:C.state.clashes.slice(0,4)}});console.log(k,JSON.stringify(r),'overflow',await ov());await hit('Dashboard');await p.evaluate(()=>{C.setState({playing:false});C.clash('test one');draw()});await p.mouse.move(3,3);await p.locator('button',{hasText:'Collisions'}).first().click();console.log(k,'collision list:',(await p.locator('[role=log]').innerText()).replace(/\n+/g,' ').slice(0,120));await p.getByText('Bot log',{exact:true}).scrollIntoViewIfNeeded();await p.screenshot({path:k+'c.png',fullPage:true});console.log(k,'dash has closed list',await p.getByText('Closed today').count());await hit('Trade history');const L=async(n)=>console.log(k,n,(await p.innerText('main')).replace(/\n+/g,' | ').slice(0,330),'overflow',await ov());await L('all');await p.evaluate(()=>scrollTo(0,0));await p.screenshot({path:k+'h.png'});await hit('Lost');await L('lost');await hit('Today');await L('today lost');}));await b.close()})()

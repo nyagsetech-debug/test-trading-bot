@@ -1,0 +1,27 @@
+const {chromium}=require('playwright'),fs=require('fs');
+let h=fs.readFileSync(__dirname+'/../dashboard-source/Main.dc.html','utf8');
+const css=/<style>([\s\S]*?)<\/style>/.exec(h)[1],tpl=/<\/helmet>([\s\S]*)<\/x-dc>/.exec(h)[1],js=/data-dc-script[^>]*>([\s\S]*?)<\/script>/.exec(h)[1];
+const page0=`<!doctype html><meta name=viewport content="width=device-width"><style>${css}</style><div id=app></div><script>
+class DCLogic{constructor(p){this.props=p}setState(u){Object.assign(this.state,typeof u=='function'?u(this.state):u);window.draw&&draw()}}
+${js}
+const T=new DOMParser().parseFromString(${JSON.stringify(tpl)}.replace(/<\\/script/g,''),'text/html').body;
+const get=(p,s)=>p==='true'?true:p==='false'?false:p.split('.').reduce((o,k)=>o==null?o:o[k],s);
+function rn(n,s,out){if(n.nodeType===3){out.append(n.data.replace(/{{\\s*(.*?)\\s*}}/g,(_,p)=>get(p,s)));return}if(n.nodeType!==1)return;const t=n.localName;
+if(t==='sc-for'){for(const x of get(n.getAttribute('list').slice(2,-2).trim(),s)||[])for(const c of n.childNodes)rn(c,{...s,[n.getAttribute('as')]:x},out);return}
+if(t==='sc-if'){if(get(n.getAttribute('value').slice(2,-2).trim(),s))for(const c of n.childNodes)rn(c,s,out);return}
+const e=document.createElementNS(n.namespaceURI,t);for(const a of n.attributes){const m=/^{{\\s*(.*?)\\s*}}$/.exec(a.value);if(/^on/.test(a.name)&&m){e[a.name==='onchange'?'oninput':a.name]=get(m[1],s);continue}e.setAttribute(a.name,a.value.replace(/{{\\s*(.*?)\\s*}}/g,(_,p)=>get(p,s)))}
+for(const c of n.childNodes)rn(c,s,e);out.append(e)}
+const C=new Component({});window.draw=()=>{const f=document.createElement('div');const v=C.renderVals();for(const c of T.childNodes)rn(c,v,f);const w=document.activeElement&&document.activeElement.localName==='input'&&document.activeElement.getAttribute('aria-label');app.replaceChildren(f);if(w){const n=[...app.querySelectorAll('input')].find(i=>i.getAttribute('aria-label')===w);n&&(n.focus(),n.setSelectionRange(99,99))}};draw();window.C=C;for(let q=0;q<4;q++)C.size();
+<\/script>`;
+(async()=>{const b=await chromium.launch();await Promise.all([['d',1280,800],['p',390,844]].map(async([k,w,hh])=>{const p=await b.newPage({viewport:{width:w,height:hh}});p.setDefaultTimeout(6000);p.on('pageerror',e=>console.log('ERR',e.message));await p.setContent(page0);
+const ov=()=>p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);const hit=(t)=>p.evaluate((t)=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t).click(),t);
+
+await p.evaluate(()=>C.setState({playing:false}));await hit('Charts');
+const type=async(t,enter)=>{if(!await p.evaluate(()=>C.state.addOpen))await hit('Add any pair');await p.evaluate(()=>C.setState({addText:''}));await p.locator('input[aria-label^=Search]').click();await p.keyboard.type(t);const seen=await p.evaluate(()=>{const v=C.renderVals();return JSON.stringify([v.addGroups.flatMap(g=>g.list.map(k=>k.name)).slice(0,5),v.addOwn?v.ownName:'',v.addNote])});if(enter)await p.keyboard.press('Enter');return t+' -> '+seen+(enter?' | '+await p.evaluate(()=>C.state.addMsg):'')};
+await hit('Add any pair');console.log(k,'list',await p.evaluate(()=>C.renderVals().addGroups.map(g=>g.name+' '+g.list.length).join()));await p.screenshot({path:k+'N1.png'});
+console.log(k,await type('gbp'));await p.screenshot({path:k+'N2.png'});
+for(const [t,e] of [['gbpcad',1],['jpy/aud',1],['zarjpy',1],['xauusd',1],['EURUSD',1],['a',1],['US30.cash',0],['nflx',0]])console.log(k,await type(t,e));
+await p.screenshot({path:k+'N3.png'});await p.keyboard.press('Enter');for(const t of ['Tesla','solana','DE40.x','NFLX','<b>x</b>'])console.log(k,await type(t,1));
+console.log(k,'overflow',await ov(),await p.evaluate(()=>document.querySelector('.pane').scrollWidth-document.querySelector('.pane').clientWidth));await p.screenshot({path:k+'N4.png',fullPage:k=='p'});
+const r=await p.evaluate(()=>{const d=window.draw;window.draw=null;const o={added:C.state.added.join()};C.setState({limit:1e6,max:20,hours:{any:true}});const seen={};let bad=0;const T=performance.now();for(let n=0;n<14000;n++){C.tick();for(const t of C.state.open)seen[t.mk]=1;if(n%1000===0){C.setState({view:C.state.added[n/1000%C.state.added.length]});const j=JSON.stringify(C.renderVals());if(/NaN|Infinity|undefined/.test(j))bad++}if(n%3===0)for(const x of ['gbpcad','ownnflx'])if(C.sims[x].setup&&!C.state.open.some(t=>t.mk===x)){C.setState({view:x});const c=C.renderVals().checks.find(c=>c.name==='Partner market');o.loneSetups=(o.loneSetups||0)+1;if(!c)bad++}}o.msTick=((performance.now()-T)/14000).toFixed(2);o.traded=Object.keys(seen).join();o.bad=bad;o.sync=Object.values(C.sims).every(m=>m.i===C.sims.gold.i);C.setState({view:'gbpcad'});const v=C.renderVals();o.lone=[v.palTitle,v.noPal,v.smt];C.renderVals().frames[1].pick();o.kept=C.state.added.length;window.draw=d;draw();return o});console.log(k,JSON.stringify(r));
+await p.screenshot({path:k+'N5.png'});await hit('Dashboard');await p.evaluate(()=>{for(let q=0;q<4;q++)C.size()});console.log(k,'dash overflow',await ov(),await p.evaluate(()=>{const e=document.querySelector('.home');return [e.scrollHeight-e.clientHeight,e.scrollWidth-e.clientWidth,document.querySelector('.desk section').scrollWidth-document.querySelector('.desk section').clientWidth].join()}));await p.screenshot({path:k+'N6.png'});}));await b.close()})()

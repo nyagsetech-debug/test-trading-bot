@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trading bot dashboard</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0;background:#0d0d0d;color-scheme:dark}
+a{color:#ffd21f}a:hover{color:#fff}
+*{box-sizing:border-box}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;min-width:680px}
+.t th,.t td{text-align:right;padding:12px 12px 12px 0;border-bottom:1px solid #363636;font-weight:400}
+.t thead th{font-size:13px;color:#b5b5b5;padding-block:8px}
+.t th:first-child{text-align:left}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="font-family: Archivo, system-ui, sans-serif; font-size: 16px; line-height: 1.45; color: #fff; background: #0d0d0d; font-variant-numeric: tabular-nums">
+
+<header style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px clamp(16px, 3vw, 40px)">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline">
+<h1 style="margin: 0; font-size: 20px; font-weight: 700">Trading bot</h1>
+<span style="font-size: 14px; color: #b5b5b5">Sample data, not live prices</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+<div style="display: flex; border: 1px solid #ffd21f; border-radius: 6px; overflow: hidden">
+<button aria-pressed="true" onClick="{{ hideReal }}" style="min-height: 44px; padding: 0 16px; border: 0; background: #ffd21f; color: #0d0d0d; font-weight: 600">Practice</button>
+<button aria-pressed="false" onClick="{{ showReal }}" style="min-height: 44px; padding: 0 16px; border: 0; background: #0d0d0d; color: #c4c4c4; display: flex; align-items: center; gap: 8px">
+<svg width="14" height="16" viewBox="0 0 14 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="1" y="7" width="12" height="8" rx="1.5"></rect><path d="M4 7V4.5a3 3 0 0 1 6 0V7"></path></svg>
+Real money</button>
+</div>
+<button onClick="{{ toggle }}" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; font-weight: 700; color: {{ switchFg }}; background: {{ switchBg }}">{{ switchLabel }}</button>
+</div>
+</header>
+
+<sc-if value="{{ real }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="background: #c8140d; color: #fff; padding: 16px clamp(16px, 3vw, 40px); display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between">
+<span style="max-width: 70ch">Real money is locked. It opens after your strategy passes a test on past prices and a practice run, and you connect your broker.</span>
+<button onClick="{{ hideReal }}" style="min-height: 44px; padding: 0 18px; border: 1px solid #fff; border-radius: 6px; background: transparent; color: #fff">Stay on practice</button>
+</div>
+</sc-if>
+
+<section style="background: #ffd21f; color: #0d0d0d; padding: clamp(20px, 3vw, 32px) clamp(16px, 3vw, 40px); display: flex; flex-wrap: wrap; gap: 24px 56px; align-items: flex-end">
+<div style="flex: 1 1 340px">
+<div style="font-weight: 600">Gold, XAU/USD</div>
+<div style="font-size: clamp(48px, 7vw, 84px); font-weight: 700; line-height: 1; letter-spacing: -0.03em; margin-top: 6px">4,326.80</div>
+<div style="margin-top: 10px">Spread 0.30</div>
+</div>
+<div>
+<div>Today</div>
+<div style="font-size: 36px; font-weight: 700; line-height: 1.15">{{ today }}</div>
+<div>{{ split }}</div>
+</div>
+<div>
+<div>Equity</div>
+<div style="font-size: 36px; font-weight: 700; line-height: 1.15">{{ equity }}</div>
+<div>Balance {{ balance }}</div>
+</div>
+<div role="status" style="flex: 0 1 250px">
+<div style="font-weight: 700; display: flex; gap: 8px; align-items: center"><span style="width: 12px; height: 12px; border: 2px solid #0d0d0d; border-radius: 50%; background: {{ dotBg }}"></span>{{ stateTitle }}</div>
+<div style="margin-top: 2px">{{ stateText }}</div>
+</div>
+</section>
+
+<main style="padding: 28px clamp(16px, 3vw, 40px) 48px; display: flex; flex-wrap: wrap; gap: 40px 48px">
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 40px">
+
+<section>
+<div style="display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between">
+<h2 style="margin: 0; font-size: 20px">Gold price</h2>
+<div style="display: flex; gap: 4px">
+<sc-for list="{{ frames }}" as="f" hint-placeholder-count="3">
+<button aria-pressed="{{ f.on }}" onClick="{{ f.pick }}" style="min-height: 44px; min-width: 56px; border: 0; border-radius: 6px; font-weight: 600; background: {{ f.bg }}; color: {{ f.fg }}">{{ f.label }}</button>
+</sc-for>
+</div>
+</div>
+<div style="font-size: 14px; color: #b5b5b5; min-height: 42px; margin-top: 4px">{{ readout }}</div>
+<div style="display: flex; height: 380px" onMouseLeave="{{ leave }}">
+<svg viewBox="0 0 600 380" preserveAspectRatio="none" role="img" aria-label="Gold candlestick chart with the open trade's entry, stop loss and target" style="flex: 1 1 0; min-width: 0; height: 380px; display: block">
+<sc-for list="{{ levels }}" as="l" hint-placeholder-count="4"><line x1="0" x2="600" y1="{{ l.y }}" y2="{{ l.y }}" stroke="{{ l.stroke }}" stroke-width="1.5" stroke-dasharray="{{ l.dash }}" vector-effect="non-scaling-stroke"></line></sc-for>
+<sc-for list="{{ candles }}" as="c" hint-placeholder-count="50"><g onMouseEnter="{{ c.enter }}"><rect x="{{ c.hx }}" y="0" width="12" height="380" fill="{{ c.hover }}"></rect><line x1="{{ c.cx }}" x2="{{ c.cx }}" y1="{{ c.y1 }}" y2="{{ c.y2 }}" stroke="{{ c.color }}" stroke-width="1.5" vector-effect="non-scaling-stroke"></line><rect x="{{ c.x }}" y="{{ c.y }}" width="8" height="{{ c.h }}" fill="{{ c.color }}"></rect></g></sc-for>
+</svg>
+<div style="position: relative; flex: 0 0 104px">
+<sc-for list="{{ levels }}" as="l" hint-placeholder-count="4"><div style="position: absolute; left: 0; right: 0; top: {{ l.top }}; padding: 2px 0 2px 8px; font-size: 13px; line-height: 17px; font-weight: 600; background: {{ l.bg }}; color: {{ l.fg }}">{{ l.name }}<br>{{ l.price }}</div></sc-for>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px; color: #b5b5b5; margin-top: 8px">
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 14px; background: #3ddc6b"></span>Price rose</span>
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 14px; background: #ff3b30"></span>Price fell</span>
+</div>
+</section>
+
+<section>
+<div style="display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; margin-bottom: 8px">
+<h2 style="margin: 0; font-size: 20px">Open trades</h2>
+<sc-if value="{{ canCloseAll }}" hint-placeholder-val="{{ true }}"><button onClick="{{ askClose }}" style="min-height: 44px; padding: 0 16px; border: 1px solid #ff3b30; border-radius: 6px; background: #0d0d0d; color: #ff5a50; font-weight: 600">Close all trades</button></sc-if>
+<sc-if value="{{ confirming }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><span>Close everything and stop the bot?</span><button onClick="{{ closeAll }}" style="min-height: 44px; padding: 0 16px; border: 0; border-radius: 6px; background: #d3160f; color: #fff; font-weight: 700">Yes, close all</button><button onClick="{{ cancelClose }}" style="min-height: 44px; padding: 0 16px; border: 1px solid #fff; border-radius: 6px; background: #0d0d0d; color: #fff">Keep open</button></div></sc-if>
+</div>
+<sc-if value="{{ hasOpen }}" hint-placeholder-val="{{ true }}">
+<div style="overflow-x: auto">
+<table class="t">
+<thead><tr><th scope="col" style="width: 20%">Market</th><th scope="col" style="width: 13%">Entry</th><th scope="col" style="width: 13%">Now</th><th scope="col" style="width: 14%">Stop loss</th><th scope="col" style="width: 13%">Target</th><th scope="col" style="width: 14%">Profit</th><th scope="col" style="width: 13%">Action</th></tr></thead>
+<tbody>
+<sc-for list="{{ open }}" as="t" hint-placeholder-count="2"><tr><th scope="row"><strong>{{ t.sym }}</strong><br><span style="font-size: 14px; color: #b5b5b5">{{ t.side }} {{ t.lots }} lots</span></th><td>{{ t.entry }}</td><td>{{ t.now }}</td><td>{{ t.sl }}</td><td>{{ t.tp }}</td><td><strong style="color: {{ t.color }}">{{ t.pl }}</strong></td><td><button onClick="{{ t.close }}" aria-label="{{ t.closeLabel }}" style="min-height: 44px; padding: 0 14px; border: 1px solid #7a7a7a; border-radius: 6px; background: #0d0d0d; color: #fff">Close</button></td></tr></sc-for>
+</tbody>
+</table>
+</div>
+</sc-if>
+<sc-if value="{{ noOpen }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 24px 0; color: #b5b5b5">No open trades. Your money is not at risk right now.</p></sc-if>
+</section>
+
+<section>
+<h2 style="margin: 0 0 8px; font-size: 20px">Closed today</h2>
+<sc-for list="{{ closed }}" as="t" hint-placeholder-count="2"><div style="display: flex; gap: 16px; justify-content: space-between; padding: 11px 0; border-top: 1px solid #363636"><span><strong>{{ t.sym }}</strong> {{ t.side }} {{ t.lots }} lots, {{ t.why }}</span><strong style="color: {{ t.color }}">{{ t.pl }}</strong></div></sc-for>
+</section>
+</div>
+
+<aside style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 40px">
+<section>
+<h2 style="margin: 0; font-size: 20px">Loss limits</h2>
+<p style="margin: 6px 0 14px">If every stop loss is hit, today ends at <strong style="white-space: nowrap">{{ worst }}</strong>. The bot stops for the day at <strong style="white-space: nowrap">{{ limitNeg }}</strong>.</p>
+<div style="height: 20px; background: #333; border-radius: 4px; overflow: hidden"><div style="height: 20px; background: #ff3b30; width: {{ used }}"></div></div>
+<div style="font-size: 14px; color: #b5b5b5; margin-top: 6px">{{ usedText }}</div>
+<div style="margin-top: 14px">
+<sc-for list="{{ limits }}" as="l" hint-placeholder-count="3"><div style="display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid #363636"><span>{{ l.name }}</span><span style="display: flex; align-items: center; gap: 4px"><button onClick="{{ l.dec }}" aria-label="{{ l.decLabel }}" style="width: 44px; height: 44px; border: 1px solid #7a7a7a; border-radius: 6px; background: #0d0d0d; color: #fff; font-size: 20px">−</button><strong style="min-width: 58px; text-align: center">{{ l.value }}</strong><button onClick="{{ l.inc }}" aria-label="{{ l.incLabel }}" style="width: 44px; height: 44px; border: 1px solid #7a7a7a; border-radius: 6px; background: #0d0d0d; color: #fff; font-size: 20px">+</button></span></div></sc-for>
+</div>
+</section>
+
+<section>
+<h2 style="margin: 0; font-size: 20px">Last 10 trading days</h2>
+<div style="font-size: 14px; color: #b5b5b5; margin: 4px 0 8px">Profit or loss per day, in dollars</div>
+<div style="display: flex; gap: 4px; height: 190px">
+<sc-for list="{{ days }}" as="d" hint-placeholder-count="10"><div title="{{ d.tip }}" style="flex: 1 1 0; min-width: 0; position: relative"><div style="position: absolute; left: 0; right: 0; top: {{ d.top }}; height: {{ d.h }}; background: {{ d.color }}; border-radius: {{ d.r }}"></div><div style="position: absolute; left: -6px; right: -6px; top: {{ d.ly }}; text-align: center; font-size: 13px; line-height: 16px">{{ d.v }}</div></div></sc-for>
+</div>
+<div style="display: flex; justify-content: space-between; font-size: 14px; color: #b5b5b5; margin-top: 4px"><span>16 Dec</span><span>Today, 30 Dec</span></div>
+</section>
+
+<section style="background: #1d1d1d; border-radius: 8px; padding: 20px">
+<h2 style="margin: 0 0 10px; font-size: 20px">Your strategy</h2>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div><strong>Buy when</strong><br>[YOUR BUY RULE]</div>
+<div><strong>Sell when</strong><br>[YOUR SELL RULE]</div>
+<div><strong>Get out when</strong><br>[YOUR EXIT RULE]</div>
+<div><strong>Trading hours</strong><br>[YOUR HOURS]</div>
+</div>
+</section>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1370}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { running: true, real: false, confirm: false, tf: '15m', hover: null, limit: 200, risk: 1, max: 3,
+      open: [
+        { id: 1, sym: 'XAU/USD', side: 'Buy', lots: '0.05', entry: '4,312.40', now: '4,326.80', sl: '4,298.40', tp: '4,340.40', p: 72, atStop: -70 },
+        { id: 2, sym: 'EUR/USD', side: 'Sell', lots: '0.10', entry: '1.1742', now: '1.1751', sl: '1.1772', tp: '1.1682', p: -9, atStop: -30 }
+      ],
+      closed: [
+        { sym: 'XAU/USD', side: 'Buy', lots: '0.05', p: 71, why: 'target hit' },
+        { sym: 'GBP/USD', side: 'Buy', lots: '0.10', p: -29, why: 'stop loss hit' }
+      ] };
+  }
+  money(n, sign) { return (n < 0 ? '−' : sign && n > 0 ? '+' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  series(tf) {
+    const amp = { '5m': 2.2, '15m': 4, '1h': 7 }[tf];
+    let s = { '5m': 11, '15m': 29, '1h': 47 }[tf], p = 0;
+    const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 9; i++) r();
+    const out = [];
+    for (let i = 0; i < 50; i++) {
+      const o = p, c = o + (r() - 0.46) * amp * 1.6;
+      out.push({ o, c, h: Math.max(o, c) + r() * amp * 0.5, l: Math.min(o, c) - r() * amp * 0.5 });
+      p = c;
+    }
+    const start = { '5m': 4310, '15m': 4305, '1h': 4302 }[tf], a = (4326.8 - start - p) / 50;
+    return out.map((d, i) => { const k = start + a * i, m = a; return { o: d.o + k, c: d.c + k + m, h: Math.max(d.h + k, d.c + k + m), l: Math.min(d.l + k, d.c + k + m) }; });
+  }
+  closeTrades(ids, extra) {
+    this.setState((s) => ({ ...extra, open: s.open.filter((t) => !ids.includes(t.id)), closed: [...s.open.filter((t) => ids.includes(t.id)).map((t) => ({ ...t, why: 'closed by you' })), ...s.closed] }));
+  }
+  renderVals() {
+    const s = this.state, sum = (a, k) => a.reduce((x, t) => x + t[k], 0);
+    const up = '#3ddc6b', down = '#ff3b30', downText = '#ff5a50';
+    const openPL = sum(s.open, 'p'), closedPL = sum(s.closed, 'p'), worst = closedPL + sum(s.open, 'atStop');
+    const paint = (t) => ({ ...t, pl: this.money(t.p, true), color: t.p < 0 ? downText : t.p > 0 ? '#3ddc6b' : '#fff' });
+    const data = this.series(s.tf), f2 = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const gold = s.open.some((t) => t.id === 1);
+    const lv = [{ name: 'Now', p: 4326.8, stroke: '#fff', dash: '0', bg: '#ffd21f', fg: '#0d0d0d' }];
+    if (gold) lv.push({ name: 'Target', p: 4340.4, stroke: '#a0a0a0', dash: '6 5', bg: '#0d0d0d', fg: '#fff' }, { name: 'Entry', p: 4312.4, stroke: '#a0a0a0', dash: '2 4', bg: '#0d0d0d', fg: '#fff' }, { name: 'Stop loss', p: 4298.4, stroke: '#a0a0a0', dash: '6 5', bg: '#0d0d0d', fg: '#fff' });
+    const hi = Math.max(...data.map((d) => d.h), ...lv.map((l) => l.p)), lo = Math.min(...data.map((d) => d.l), ...lv.map((l) => l.p));
+    const y = (v) => 22 + (hi - v) / (hi - lo) * 336;
+    const h = s.hover == null ? null : data[s.hover];
+    const step = (name, key, d, min, max, fmt) => ({ name, value: fmt(s[key]), decLabel: 'Lower ' + name.toLowerCase(), incLabel: 'Raise ' + name.toLowerCase(),
+      dec: () => this.setState({ [key]: Math.max(min, s[key] - d) }), inc: () => this.setState({ [key]: Math.min(max, s[key] + d) }) });
+    const total = openPL + closedPL;
+    const dv = [-42, 88, 15, -120, 64, 140, -35, 22, 97, total], dn = ['16', '17', '18', '21', '22', '23', '24', '28', '29', '30'];
+    const used = Math.min(100, Math.max(0, -worst / s.limit * 100));
+    return {
+      real: s.real, showReal: () => this.setState({ real: true }), hideReal: () => this.setState({ real: false }),
+      toggle: () => this.setState({ running: !s.running }), switchLabel: s.running ? 'Stop bot' : 'Start bot', switchBg: s.running ? '#d3160f' : '#ffd21f', switchFg: s.running ? '#fff' : '#0d0d0d',
+      stateTitle: s.running ? 'Bot is running' : 'Bot is stopped', dotBg: s.running ? '#0d0d0d' : 'transparent',
+      stateText: s.running ? 'Watching for the next setup.' : s.open.length ? 'No new trades. Open trades keep their stop loss.' : 'No new trades will open.',
+      today: this.money(total, true), split: this.money(closedPL, true) + ' closed, ' + this.money(openPL, true) + ' open',
+      equity: this.money(10000 + total), balance: this.money(10000 + closedPL),
+      frames: ['5m', '15m', '1h'].map((k) => ({ label: k, on: k === s.tf, bg: k === s.tf ? '#ffd21f' : '#262626', fg: k === s.tf ? '#0d0d0d' : '#fff', pick: () => this.setState({ tf: k, hover: null }) })),
+      readout: h ? 'Open ' + f2(h.o) + ', high ' + f2(h.h) + ', low ' + f2(h.l) + ', close ' + f2(h.c) : 'Point at a candle to see its prices.',
+      leave: () => this.setState({ hover: null }),
+      candles: data.map((d, i) => ({ cx: i * 12 + 6, x: i * 12 + 2, hx: i * 12, y1: y(d.h), y2: y(d.l), y: y(Math.max(d.o, d.c)), h: Math.max(1.5, Math.abs(y(d.o) - y(d.c))), color: d.c >= d.o ? up : down, hover: s.hover === i ? '#333' : 'transparent', enter: () => this.setState({ hover: i }) })),
+      levels: lv.map((l) => ({ ...l, y: y(l.p), top: (y(l.p) - 19) + 'px', price: f2(l.p) })),
+      open: s.open.map((t) => ({ ...paint(t), closeLabel: 'Close ' + t.sym + ' trade', close: () => this.closeTrades([t.id], { confirm: false }) })),
+      closed: s.closed.map(paint), hasOpen: s.open.length > 0, noOpen: !s.open.length,
+      canCloseAll: s.open.length > 0 && !s.confirm, confirming: s.confirm && s.open.length > 0,
+      askClose: () => this.setState({ confirm: true }), cancelClose: () => this.setState({ confirm: false }),
+      closeAll: () => this.closeTrades(s.open.map((t) => t.id), { confirm: false, running: false }),
+      worst: this.money(worst, true), limitNeg: '−$' + s.limit, used: used + '%', usedText: Math.round(used) + '% of today\'s loss limit at risk',
+      limits: [step('Daily loss limit', 'limit', 50, 50, 1000, (v) => '$' + v), step('Risk per trade', 'risk', 0.25, 0.25, 3, (v) => v + '%'), step('Max open trades', 'max', 1, 1, 10, (v) => '' + v)],
+      days: dv.map((v, i) => { const b = Math.max(2, Math.abs(v) / 140 * 82); return { v: (v < 0 ? '−' : '') + Math.abs(Math.round(v)), tip: dn[i] + ' Dec: ' + this.money(v, true), top: (v < 0 ? 100 : 100 - b) + 'px', h: b + 'px', ly: (v < 0 ? 102 + b : 82 - b) + 'px', color: v < 0 ? down : up, r: v < 0 ? '0 0 4px 4px' : '4px 4px 0 0' }; })
+    };
+  }
+}
+</script>
+</body>
+</html>

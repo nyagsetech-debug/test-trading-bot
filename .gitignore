@@ -1,0 +1,27 @@
+# made while the bot runs: account number, trades and settings
+settings.json
+trades.log
+problem.txt
+news.json
+history/
+*.new
+*.damaged
+
+# secrets
+.env*
+*.pem
+*.key
+
+# built or downloaded
+__pycache__/
+*.pyc
+*.exe
+*.zip
+_internal/
+build/
+dist/
+python/
+tmp/
+node_modules/
+*.png.tmp
+/dev/*.png
