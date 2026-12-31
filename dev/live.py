@@ -107,19 +107,29 @@ function signed(x, ready) {
   if (!sign.error && ready) change = false;
 }
 C.tryTrade = () => { C.setState({ trial: { busy: true } }); post('/try', {}); };
-C.runBack = (day) => { asked = Date.now(); C.setState({ rp: null, bt: { busy: true, done: 0 } }); post('/backtest', { day }); };
+C.runBack = (day) => { asked = Date.now(); C.setState({ rp: null, wk: null, bt: { busy: true, done: 0 } }); post('/backtest', { day }); };
 let asked = 0, shown = 0;
 async function result(t) {
-  if (t.busy) { asked = 0; shown = -1; C.state.bt = { busy: true, done: t.done }; return; }
+  if (t.busy) { asked = 0; shown = -1; C.state.wk = null; C.state.bt = { busy: true, done: t.done }; return; }
   if (!t.n || t.n === shown) {
     if (asked && Date.now() - asked > 15000) { asked = 0; C.state.bt = { error: 'The bot did not start the backtest. Try again.' }; }
     return;
   }
   asked = 0; shown = t.n;
-  C.state.bt = t.error ? { error: t.error } : await (await fetch('/backtest')).json();
-  if (t.error || !C.state.bt) return;
+  C.state.wk = null;
+  const r = t.error ? { error: t.error } : await (await fetch('/backtest')).json();
+  if (r && r.week) { C.state.wk = r; C.state.bt = C.state.rp = null; return; }
+  C.state.bt = r; if (r && !r.error) dayReady(r);
+}
+C.openDay = async (i) => {
+  const w = C.state.wk; let q = null;
+  try { const r = await fetch('/backtest/' + i); if (r.ok) q = await r.json(); } catch (e) {}
+  if (C.state.wk !== w) return; // a new test was started meanwhile
+  C.state.bt = q || { error: 'That day could not be opened. Test the week again.' }; if (q) { q.wkDay = i; dayReady(q); } C.setState({});
+};
+function dayReady(q) {
   // For watching the day again: the same day in the bot's own candles, where a thing shows once its candle has closed.
-  const q = C.state.bt, M = q.mins, at = (t) => Math.floor(t / M) * M, ev = q.events.map((e) => ({ ...e, t: at(e.t) })), charts = {};
+  const M = q.mins, at = (t) => Math.floor(t / M) * M, ev = q.events.map((e) => ({ ...e, t: at(e.t) })), charts = {};
   const f = (mk, n) => n.toLocaleString('en-US', { minimumFractionDigits: q.charts[mk].dec, maximumFractionDigits: q.charts[mk].dec });
   for (const k in q.charts) { const c = []; for (const b of q.charts[k].c) { const n = at(b[0]), y = c[c.length - 1]; if (y && y[0] === n) { y[2] = Math.max(y[2], b[2]); y[3] = Math.min(y[3], b[3]); y[4] = b[4]; } else c.push([n, b[1], b[2], b[3], b[4]]); } charts[k] = { ...q.charts[k], c }; }
   for (const x of q.trades) {
@@ -129,7 +139,7 @@ async function result(t) {
   ev.sort((a, b) => a.t - b.t || !!a.big - !!b.big);
   q.miss = q.news ? '' : 'News times for this day could not be checked, so it traded through news. ';
   q.rq = { ...q, charts, events: ev, until: at(q.until), hours: HOURS.filter((h) => C.state.hours[h.key]).map((h) => [h.a - (h.prep || 0), h.b]), trades: q.trades.map((x) => ({ ...x, t0: at(x.t0), t1: at(x.t1), stops: x.stops.map(([a, b]) => [at(a), b]) })), setups: q.setups.map((x) => ({ ...x, t0: at(x.t0), t1: at(x.t1) })) };
-  if (Object.keys(charts).length) C.watch();
+  if (Object.keys(charts).length) C.watch(); else C.state.rp = null;
 }
 let due = false, live = false;
 const draw = () => { due = false; if (!live) return; const box = document.createElement('div'), v = C.renderVals(); for (const c of TPL.childNodes) make(c, v, box); patch(app, box); };

@@ -117,8 +117,10 @@ If the app can't start, the reason is saved in `problem.txt`.
 
 ## Backtest
 
-Open the **Backtest** tab and press **Test today** or **Test the day before**. It replays that day's real 1 minute candles from MetaTrader 5 through the same rules, using your charts, trading hours and loss limits. It never sends an order.
+Open the **Backtest** tab and press **Test today**, **Test the day before** or **Test the past week**. It replays the real 1 minute candles from MetaTrader 5 through the same rules, using your charts, trading hours and loss limits. It never sends an order.
 
-Watch the day play like a live chart, with every buy and sell, or press **Skip to result**. Pause it, change the speed or drag the slider at any time.
+The past week is the last 5 trading days, today included. You see the total, each day and each chart. Tap a day to watch it, and press **Back to the week** to return. The balance carries over from day to day and every day has its own daily loss limit. If MetaTrader 5 has not loaded enough old candles yet, the page says so: wait a minute and test again. News times are only known for the current week.
+
+Watch a day play like a live chart, with every buy and sell, or press **Skip to result**. Pause it, change the speed or drag the slider at any time.
 
 The spread is included. Commission and slow order fills are not. If one minute hits both the stop and the target, the stop counts.

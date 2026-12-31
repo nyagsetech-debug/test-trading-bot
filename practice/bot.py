@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 
 import MetaTrader5 as mt5
-from backtest import Backtest, Loud, perk_stop, trade_cash
+from backtest import Backtest, Loud, Week, perk_stop, trade_cash
 from news import News
 from pairs import describe, money_in, starts
 from strategy import MARKETS, key_levels, kind_of, word
@@ -82,7 +82,7 @@ class Bot:
         self.last = ""  # the latest setup that was reached but not traded
         self.trial, self.small, self.next_small = dict(n=0, busy=False, ok=False, text=""), [], 0  # the test trade
         self.quit, self.seen_at, self.bye_at = False, 0, 0
-        self.test, self.test_result = dict(n=0, busy=False, error=""), None
+        self.test, self.test_result, self.test_days = dict(n=0, busy=False, error=""), None, []
 
     @property
     def tf(self):
@@ -814,7 +814,7 @@ class Bot:
     # ---- backtest ----
     def backtest(self, which):
         """Read the candles here, then work it out on the side so live trading carries on."""
-        if self.test["busy"] or which not in ("today", "before"):
+        if self.test["busy"] or which not in ("today", "before", "week"):
             return
         self.test = dict(n=self.test["n"] + 1, busy=True, error="")
         clock = self.cfg.get("broker") or ["", 0]
@@ -822,20 +822,22 @@ class Bot:
         if offset is None:
             self.test.update(busy=False, error="The bot needs one live price first, to learn your broker's clock. Try again when the market is open.")
             return
+        # A week of 1 minute candles, weekends included for crypto, and enough before it to start from.
+        long = which == "week"
         data, frame = {}, dict(zip(SECONDS, ("M1", "M5", "M15", "H1")))[self.tf]
         for k, sym in self.symbols.items():
-            info, tick, m1 = mt5.symbol_info(sym), mt5.symbol_info_tick(sym), self.read(sym, "M1", 4000)
+            info, tick, m1 = mt5.symbol_info(sym), mt5.symbol_info_tick(sym), self.read(sym, "M1", 13000 if long else 4000)
             price = m1[-1]["c"] if m1 else 0
             made = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, sym, 1.0, price, price * 1.001) if price else None
             if not made or made <= 0:
                 continue
             data[k] = dict(sym=sym, dec=info.digits, value=made / (price * 0.001), point=info.point, step=info.volume_step, min=info.volume_min, max=info.volume_max,
-                           level=info.trade_stops_level, money=money_in(k, next((x.get("fam") for x in self.infos if x["key"] == k), None), info), spread=tick.ask - tick.bid if tick else 0, m1=m1, tf=m1 if frame == "M1" else self.read(sym, frame, 2000),
-                           m15=self.read(sym, "M15", 1000), d1=self.read(sym, "D1", 50), w1=self.read(sym, "W1", 6), mn=self.read(sym, "MN1", 27))
+                           level=info.trade_stops_level, money=money_in(k, next((x.get("fam") for x in self.infos if x["key"] == k), None), info), spread=tick.ask - tick.bid if tick else 0, m1=m1, tf=m1 if frame == "M1" else self.read(sym, frame, 3000 if long else 2000),
+                           m15=self.read(sym, "M15", 1500 if long else 1000), d1=self.read(sym, "D1", 50), w1=self.read(sym, "W1", 8), mn=self.read(sym, "MN1", 27))
         today = datetime.fromtimestamp(time.time(), LONDON).date()
-        covers = self.calendar.ok() and (which == "today" or today.weekday() not in (0, 6))  # the news file only holds this week
-        job = Backtest(data, list(self.infos), json.loads(json.dumps(self.cfg)), offset, LONDON, open_hours, SECONDS[self.tf], self.size, mt5.account_info().balance,
-                       self.losing, self.calendar if covers else None)
+        infos, cfg, sec, news, start = list(self.infos), json.loads(json.dumps(self.cfg)), SECONDS[self.tf], self.calendar if self.calendar.ok() else None, mt5.account_info().balance
+        make = lambda balance, carried=(): Backtest(data, infos, cfg, offset, LONDON, open_hours, sec, self.size, balance, self.losing, news, carried)
+        job = Week(make, start) if long else make(start)
         self.test["job"] = job
 
         def work():
@@ -847,7 +849,7 @@ class Bot:
             except Exception as e:
                 write_log(f"Backtest problem: {e!r}")
                 error = f"The backtest stopped because of a problem: {e}"
-            self.test_result = out
+            self.test_result, self.test_days = out, job.days if long and out else []
             self.test = dict(n=self.test["n"], busy=False, error=error)
 
         threading.Thread(target=work, daemon=True).start()
@@ -985,6 +987,9 @@ def server(bot):
                 return self.send(200, json.dumps(bot.state).encode())
             if self.path == "/backtest":
                 return self.send(200, bot.test_result or b"null")
+            if self.path.startswith("/backtest/"):  # one day of the tested week
+                n, days = self.path[10:], bot.test_days
+                return self.send(200, days[int(n)]) if n in ("0", "1", "2", "3", "4") and int(n) < len(days) else self.send(404)
             if self.path == "/history":
                 return self.send(200, bot.hist_json)
             if self.path == "/symbols":

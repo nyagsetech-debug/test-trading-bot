@@ -1,5 +1,5 @@
-"""Backtest: replays one past day through the same rules as the live bot. It never sends an order."""
-import bisect, math, time
+"""Backtest: replays past days through the same rules as the live bot. It never sends an order."""
+import bisect, json, math, time
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -12,15 +12,19 @@ class Backtest:
     """data[key] = dict(sym, dec, value, point, step, min, max, level, spread, tf, m1, m15, d1, w1, mn).
     value is what 1.0 lot makes when price moves by 1. Candles are dicts with t in the broker's clock."""
 
-    def __init__(self, data, infos, cfg, offset, zone, open_hours, seconds, size, balance, losing=lambda k, g: [], news=None):
+    def __init__(self, data, infos, cfg, offset, zone, open_hours, seconds, size, balance, losing=lambda k, g: [], news=None, carried=()):
         self.data, self.infos, self.cfg, self.offset, self.zone = data, infos, cfg, offset, zone
-        self.losing, self.news = losing, news  # what the bot has learned, and the news list if it covers this week
+        self.losing, self.calendar, self.news = losing, news, None  # what the bot has learned, and this week's news if it is loaded
+        self.carried, self.left, self.whole = carried, [], False  # trades still open from the day before, and charts without enough candles
         self.events, self.setups, self.holding = [], [], {}  # for watching the day again
         self.open_hours, self.sec, self.size, self.start = open_hours, seconds, size, balance
         self.balance, self.tf, self.now = balance, cfg["tf"], 0
         self.markets, self.open, self.trades = {}, [], []
         self.seen, self.why = Counter(), Counter()
         self.done, self.counting = 0, False
+
+    def report(self, done):
+        pass  # a week adds its days up here
 
     # what the rules need from the bot
     def now_text(self, m):
@@ -47,9 +51,12 @@ class Backtest:
     def date(self, t):
         return datetime.fromtimestamp(t - self.offset, self.zone).date()
 
-    def pick_day(self, which, today):
+    def good_days(self, today):
         days = Counter(self.date(b["t"]) for d in self.data.values() for b in d["m1"][::15])
-        good = sorted(d for d, n in days.items() if d.weekday() < 5 and n > 4)
+        return sorted(d for d, n in days.items() if d.weekday() < 5 and n > 4 and d <= today)
+
+    def pick_day(self, which, today):
+        good = self.good_days(today)
         if which == "today":
             if today not in good:
                 raise ValueError("There are no candles for today yet. Try the day before.")
@@ -73,7 +80,11 @@ class Backtest:
                 self.why[why] += 1
 
     def run(self, which, today):
-        day = self.pick_day(which, today)
+        return self.run_day(self.pick_day(which, today), today)
+
+    def run_day(self, day, today):
+        sunday = today - timedelta(days=(today.weekday() + 1) % 7)
+        self.news = self.calendar if day >= sunday else None  # the news file only holds this week
         midnight = lambda d: int(datetime(d.year, d.month, d.day, tzinfo=self.zone).timestamp()) + self.offset
         self.begin, self.end = midnight(day), midnight(day + timedelta(days=1))
         minutes = self.prepare()
@@ -86,7 +97,9 @@ class Backtest:
         for info in self.infos:
             d = self.data.get(info["key"])
             before = [b for b in d["tf"] if b["t"] < first][-420:] if d else []
-            if len(before) < 60:
+            if len(before) < 60 or self.whole and d["m1"][0]["t"] > self.begin:
+                if self.cfg["on"].get(info["key"]):
+                    self.left.append(info["name"])
                 continue
             m = self.markets[info["key"]] = Loud(info, self)
             m.dec = d["dec"]
@@ -132,6 +145,8 @@ class Backtest:
             if n and t // 900 != times[n - 1] // 900:
                 self.keys(t // 900 * 900)
             self.now, self.done = t, min(99, n * 100 // total)
+            if n % 60 == 0:
+                self.report(self.done)
             for k, b in minutes[t].items():
                 f = forming.get(k)
                 f = forming[k] = dict(f, h=max(f["h"], b["h"]), l=min(f["l"], b["l"]), c=b["c"]) if f else self.candle(t, b)
@@ -177,9 +192,10 @@ class Backtest:
             no = "the spread is too wide"
         if not no and min(dist, (target - price) * dirn) <= d["level"] * d["point"]:
             no = "the stop is too close for this broker"
-        if not no and len(self.open) >= self.cfg["max"]:
+        late = [x for x in self.carried if self.now < x["until"]]
+        if not no and len(self.open) + len(late) >= self.cfg["max"]:
             no = "max open trades reached"
-        if not no and any(x["mk"] == k for x in self.open):
+        if not no and any(x["mk"] == k for x in self.open + late):
             no = "already in a trade here"
         if not no and not self.cfg["news"] and self.news:
             hit = self.news.now(d["money"], self.cfg["newsPre"], self.cfg["newsPost"], self.now - self.offset)
@@ -193,7 +209,7 @@ class Backtest:
             loss = per_lot * lots
             if lots < d["min"]:
                 no = "the smallest trade size would risk too much"
-            elif sum(x["p"] for x in self.trades) + sum(self.worst(x) for x in self.open) - loss < -self.cfg["limit"]:
+            elif sum(x["p"] for x in self.trades) + sum(self.worst(x) for x in self.open) + self.from_before(late) - loss < -self.cfg["limit"]:
                 no = "it could break the daily loss limit"
         if no:
             m.setup = u
@@ -204,6 +220,10 @@ class Backtest:
         # The rest of this minute: only the bad side counts, because the order inside a minute is unknown.
         if dirn > 0 and b["l"] <= stop or dirn < 0 and b["h"] + spread >= stop:
             self.finish_trade(x, stop, "stop loss hit")
+
+    def from_before(self, late):
+        """What trades from the day before cost today: their result once closed today, their first stop while open."""
+        return sum((x["stop"] - x["entry"]) * x["dir"] * x["value"] if x in late else x["p"] for x in self.carried if x["until"] >= self.begin)
 
     @staticmethod
     def worst(x):
@@ -252,6 +272,36 @@ class Backtest:
         return dict(events=self.events[-20000:], setups=self.setups, news=self.news is not None or self.cfg["news"], mins=self.sec // 60, day=f"{day:%A} {day.day} {day:%B}", today=day == today, until=min(1439, self.minute(self.now)), tf=self.tf, risk=self.cfg["risk"], start=self.start,
                     trades=[{n: x[n] for n in keep} for x in sorted(self.trades, key=lambda x: x["t0"])], charts=charts,
                     seen={n: self.seen[n] for n in ("sweeps", "held", "entered")}, why=self.why.most_common(4))
+
+
+class Week:
+    """The last five trading days, one after the other. Each day starts with the balance the day before left behind."""
+
+    def __init__(self, make, start):
+        self.make, self.start, self.done, self.days = make, start, 0, []
+
+    def run(self, which, today):
+        good, balance, carried, rows, flat = self.make(self.start, ()).good_days(today)[-5:], self.start, [], [], []
+        for n, day in enumerate(good):
+            job = self.job = self.make(balance, carried)
+            job.whole, self.done = True, 100 * n // len(good)
+            job.report = lambda done, n=n: setattr(self, "done", min(99, (100 * n + done) // len(good)))
+            try:
+                r = job.run_day(day, today)
+            except ValueError:  # MetaTrader 5 has no candles that far back yet
+                continue
+            r["left"] = job.left
+            i, shut = len(rows), [x for x in r["trades"] if not x["open"]]
+            rows.append(dict(day=r["day"], today=r["today"], until=r["until"], p=round(sum(x["p"] for x in r["trades"]), 2), n=len(r["trades"]), shut=len(shut),
+                             won=sum(x["p"] > 0 for x in shut), held=r["seen"]["held"], sweeps=r["seen"]["sweeps"], news=r["news"], left=job.left))
+            flat += [dict(mk=x["mk"], name=x["name"], p=x["p"], t=job.begin // 60 + x["t1"]) for x in r["trades"]]
+            self.days.append(json.dumps(r).encode())
+            carried = [dict(x, until=math.inf if x["open"] else job.begin + x["t1"] * 60) for x in job.trades] + list(carried)
+            carried = [x for x in carried if x["until"] >= job.end]
+            balance = job.balance
+        if not rows:
+            raise ValueError("MetaTrader 5 is still loading older candles for your charts. Wait a minute and try again.")
+        return dict(week=True, days=rows, trades=sorted(flat, key=lambda x: x["t"]), tf=self.job.tf, risk=self.job.cfg["risk"], short=len(rows) < 5)
 
 
 def trade_cash(balance, cfg):

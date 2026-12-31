@@ -17,7 +17,7 @@ for s in list(mt5.S):
     C=mt5.C.get(s)
     if not C: continue
     p=C[0][1];old=[];t=C[0][0]
-    for j in range(3200):
+    for j in range(int(os.environ.get('BARS',3200))):
         q=[p]+[p:=p+R.gauss(0,mt5.S[s][1]*.3) for _ in range(6)];t-=60;old.insert(0,[t,q[-1],max(q),min(q),q[0]])
     C[:0]=old
 B.PORT=int(os.environ.get('P',8765))
